@@ -51,8 +51,6 @@ cargo build --release --locked -p puptr-platform --features win-launcher --bin p
 - `Ctrl+Alt+X` / `Ctrl+Alt+Y` — быстрый выбор языка сочинения / чтения;
 - `Ctrl+Alt+T` — открыть окно настроек.
 
-Подробнее о сборке установщика, цифровой подписи и WinGet — в [docs/release-and-signing.md](docs/release-and-signing.md).
-
 ## Архитектура (Linux / Wayland)
 
 ```
@@ -89,11 +87,8 @@ puptr/
 │   └── cli/              # бинарник `puptr` (CLI + Windows desktop)
 ├── assets/               # иконка, темы и 63 компактных языковых пакета (.lp)
 ├── packaging/            # установщик Inno Setup и манифесты WinGet
-├── scripts/              # установка, сборка релиза, smoke-тесты и аудиты
-└── docs/                 # архитектура и руководство по релизам/подписи
+└── scripts/              # установка, сборка релиза, smoke-тесты и аудиты
 ```
-
-Подробнее — в [docs/architecture.md](docs/architecture.md).
 
 ## Установка (Linux / Hyprland)
 
@@ -723,7 +718,7 @@ o.bind("SUPER + SHIFT + code:28", "Перевод: настройки", "omarchy
 | 4 | Облачко (layer-shell + темы + чип) | ✅ |
 | 5 | Полировка и бета | ✅ |
 
-История изменений — в [CHANGELOG.md](CHANGELOG.md), описание архитектуры — в [docs/architecture.md](docs/architecture.md).
+История изменений — в [CHANGELOG.md](CHANGELOG.md).
 
 Проверить связку после обновления:
 

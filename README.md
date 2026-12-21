@@ -66,7 +66,7 @@ Requires Rust 1.85+ and Wayland (`wl-copy`, `hyprctl`):
 
 Builds release binaries into `~/.local/bin`, sets up and enables the `puptr-daemon` user systemd service (warm TLS connections, in-memory cache, language detection), and prints ready-to-paste Hyprland keybindings.
 
-For detailed Linux configuration, themes, and CLI reference, see [README.ru.md](README.ru.md) and [docs/architecture.md](docs/architecture.md).
+For detailed Linux configuration, themes, and CLI reference, see [README.ru.md](README.ru.md).
 
 ---
 
@@ -87,8 +87,6 @@ cargo build --release --locked
 cargo test --locked
 ```
 
-See [docs/release-and-signing.md](docs/release-and-signing.md) for installer packaging, Authenticode signing, and WinGet release instructions.
-
 ---
 
 ## Project Layout
@@ -105,8 +103,7 @@ puptr/
 │   └── popup/      # Linux layer-shell popup renderer
 ├── assets/         # icon, installer art, themes, and 63 compact language packs
 ├── packaging/      # Inno Setup script & WinGet manifests
-├── scripts/        # installer, release builder, smoke & contract tests
-└── docs/           # architecture & release/signing guide
+└── scripts/        # installer, release builder, smoke & contract tests
 ```
 
 ---
