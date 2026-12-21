@@ -1,0 +1,31 @@
+[package]
+name = "puptr-popup"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }
+toml = { workspace = true }
+# Слой 2 — растеризация (фон, рамки, спрайты).
+tiny-skia = { workspace = true }
+# Слой 3 — раскладка текста (shaping, перенос, измерение).
+cosmic-text = { workspace = true }
+# Позиция курсора и размер монитора — через шов платформы.
+puptr-platform = { path = "../platform" }
+# Конфиг (имя темы) читаем из ядра без тяжёлых моделей и HTTP-стека.
+puptr-core = { path = "../core", default-features = false }
+
+[target.'cfg(unix)'.dependencies]
+# Слой 1 — оболочка Wayland + layer-shell.
+# Фича `xkbcommon` нужна для обработки клавиш (выбор языка с клавиатуры).
+smithay-client-toolkit = { workspace = true, features = ["xkbcommon", "calloop"] }
+wayland-client = "0.31"
+# Сетевой worker не блокирует calloop; создаёт только однопоточный runtime.
+tokio = { workspace = true }
+puptr-core = { path = "../core", default-features = false, features = ["ipc"] }
+[[bin]]
+name = "puptr-popup"
+path = "src/main.rs"

@@ -1,0 +1,54 @@
+[package]
+name = "puptr-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["detect", "network", "ipc"]
+# Определение языка по компактным языковым пакетам (.lp, gzip).
+detect = ["dep:flate2"]
+# Движки перевода, ChatGPT OAuth, каталог моделей, кэш и системный keyring.
+network = [
+    "dep:reqwest",
+    "dep:async-trait",
+    "dep:tokio",
+    "dep:base64",
+    "dep:getrandom",
+    "dep:ring",
+    "dep:sha2",
+    "dep:url",
+    "dep:keyring",
+    "dep:lru",
+    "dep:flate2",
+]
+# Unix-сокет общения с резидентным демоном.
+ipc = ["dep:tokio"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+thiserror = { workspace = true }
+dirs = { workspace = true }
+lru = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+async-trait = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true, features = ["net", "io-util", "rt", "macros", "time"] }
+base64 = { workspace = true, optional = true }
+getrandom = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+# Системное хранилище секретов: на Linux — Secret Service (gnome-keyring),
+# на Windows — Credential Manager. Ключи API не попадают в файлы.
+keyring = { version = "4", optional = true }
+# Распаковка сжатых офлайн-словарей StarDict (.dict.dz / .idx.gz).
+flate2 = { version = "1", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

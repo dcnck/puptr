@@ -1,0 +1,27 @@
+[package]
+name = "puptr-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+puptr-core = { path = "../core", default-features = false, features = ["network"] }
+puptr-platform = { path = "../platform" }
+tokio = { workspace = true, features = ["rt", "time", "net"] }
+tao = "0.34"
+wry = "0.53"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[[bin]]
+name = "puptr-gui"
+path = "src/main.rs"

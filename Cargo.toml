@@ -1,0 +1,80 @@
+# Корневой воркспейс проекта puptr.
+# Все части собираются одной командой:  cargo build
+#
+# Внешние зависимости НАМЕРЕННО не подключены на этом шаге — сначала голый
+# каркас, чтобы `cargo build` прошёл мгновенно и проверил тулчейн.
+# Готовые версии для будущих фаз собраны ниже в [workspace.dependencies];
+# крейты подключают их позже через `foo.workspace = true`.
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",     # puptr-core     — ядро: детект, движки, конфиг, кэш
+    "crates/platform", # puptr-platform — шов под ОС (Linux/Wayland)
+    "crates/daemon",   # puptr-daemon   — резидентный демон
+    "crates/popup",    # puptr-popup    — облачко (layer-shell + рендер)
+    "crates/tui",      # puptr-tui      — настройки (ratatui, Linux/терминал)
+    "crates/gui",      # puptr-gui      — настройки Windows 11 (Fluent / WebView2)
+    "crates/cli",      # puptr          — зонтичный CLI
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.85"
+license = "GPL-3.0-only"
+authors = ["dcnck"]
+homepage = "https://github.com/dcnck/puptr"
+repository = "https://github.com/dcnck/puptr"
+
+[workspace.dependencies]# ── Ядро (фаза 1) ────────────────────────────────────────────────
+anyhow = "1.0"
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "1.1"
+lru = "0.18"            # кэш переводов
+dirs = "7.0"            # XDG-пути конфига/кэша
+async-trait = "0.1"     # async-методы в трейтах (для `dyn Engine`)
+# Вход ChatGPT: PKCE, проверка ID-токена по JWKS и разбор SSE.
+base64 = "0.22"
+getrandom = "0.3"
+ring = "0.17"
+sha2 = "0.10"
+url = "2.5"
+
+# ── Сеть и демон (фаза 2) ────────────────────────────────────────
+tokio = { version = "1.53", features = [
+    "rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal",
+] }
+# reqwest 0.13: свои имена фич. Берём rustls + webpki-roots, чтобы не тянуть
+# OpenSSL (самодостаточность). `query` — за него `.query()`; `json` — `.json()`.
+reqwest = { version = "0.13", default-features = false, features = [
+    "json", "query", "charset", "rustls", "webpki-roots",
+] }
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+# ── Платформа, Linux/Wayland (фаза 2) ────────────────────────────
+wl-clipboard-rs = "0.9"
+
+# ── Попап (фаза 4) ───────────────────────────────────────────────
+smithay-client-toolkit = "0.21"
+tiny-skia = "0.12"
+cosmic-text = "0.19"
+
+# ── TUI-настройки (фаза 3) ───────────────────────────────────────
+ratatui = "0.30"
+crossterm = "0.29"
+
+# ── CLI ──────────────────────────────────────────────────────────
+clap = { version = "4.6", features = ["derive"] }
+
+# ── Профиль релиза ───────────────────────────────────────────────
+# `strip` убирает символы, `lto` и один кодоген-юнит дают меньший и
+# быстрее стартующий бинарник. Модели языка — это данные, их размер
+# эти настройки не меняют.
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

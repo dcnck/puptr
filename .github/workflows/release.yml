@@ -1,0 +1,104 @@
+name: Release Windows
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Версия релиза (пусто = взять из Cargo.toml)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Определить версию
+        id: ver
+        shell: pwsh
+        run: |
+          $v = "${{ inputs.version }}"
+          if ([string]::IsNullOrWhiteSpace($v) -and "${{ github.ref_type }}" -eq "tag") {
+            $v = "${{ github.ref_name }}".TrimStart("v")
+          }
+          if ([string]::IsNullOrWhiteSpace($v)) {
+            $raw = Get-Content Cargo.toml -Raw
+            if ($raw -match '(?m)^version\s*=\s*"([^"]+)"') { $v = $Matches[1] }
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Version: $v"
+
+      - name: Сборка релизных бинарников, установщика и WinGet-манифестов
+        shell: pwsh
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+        run: |
+          $pfxPath = ""
+          if (-not [string]::IsNullOrWhiteSpace($env:SIGN_PFX_BASE64)) {
+            $pfxPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+          }
+          try {
+            $params = @{
+              Version = "${{ steps.ver.outputs.version }}"
+            }
+            if ($pfxPath) {
+              $params.SignPfx = $pfxPath
+              $params.SignPassword = $env:SIGN_PFX_PASSWORD
+            }
+            & .\scripts\build-release.ps1 @params
+          } finally {
+            if ($pfxPath -and (Test-Path $pfxPath)) {
+              Remove-Item $pfxPath -Force
+            }
+          }
+
+      - name: Упаковать WinGet-манифесты
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          Compress-Archive -Path "dist\winget\dcnck.puptr\$v\*" -DestinationPath "dist\puptr-$v-winget-manifests.zip" -Force
+
+      - name: Проверить манифесты WinGet
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          if (Get-Command winget -ErrorAction SilentlyContinue) {
+            winget validate --manifest "dist\winget\dcnck.puptr\$v"
+          } else {
+            Write-Host "winget CLI недоступен на раннере — валидация пропущена"
+          }
+
+      - name: Загрузить артефакты сборки
+        uses: actions/upload-artifact@v4
+        with:
+          name: puptr-windows-release-${{ steps.ver.outputs.version }}
+          path: |
+            dist/puptr-*-setup.exe
+            dist/puptr-*-portable.zip
+            dist/puptr-*-winget-manifests.zip
+            dist/SHA256SUMS.txt
+
+      - name: Опубликовать GitHub Release (только по тегу v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/puptr-*-setup.exe
+            dist/puptr-*-portable.zip
+            dist/puptr-*-winget-manifests.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

@@ -1,0 +1,30 @@
+# Created for dcnck/puptr
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+
+PackageIdentifier: dcnck.puptr
+PackageVersion: __VERSION__
+Platform:
+- Windows.Desktop
+MinimumOSVersion: 10.0.19041.0
+InstallerType: inno
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+Commands:
+- puptr
+ReleaseDate: __RELEASE_DATE__
+AppsAndFeaturesEntries:
+- DisplayName: puptr
+  DisplayVersion: __VERSION__
+  Publisher: dcnck
+  ProductCode: '{A7C9E6D4-4B8F-4E21-9A63-1D4E5C8B9F2A}_is1'
+  InstallerType: inno
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/dcnck/puptr/releases/download/v__VERSION__/puptr-__VERSION__-windows-x64-setup.exe
+  InstallerSha256: __SHA256__
+ManifestType: installer
+ManifestVersion: 1.6.0

@@ -1,0 +1,2358 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>puptr</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #202020;
+    --bg-sidebar: #1c1c1c;
+    --card: #2b2b2b;
+    --card-hover: #323232;
+    --input: #262626;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text: #f3f3f3;
+    --muted: #a6aab2;
+    --accent: #60cdff;
+    --accent-hover: #7ad6ff;
+    --accent-fg: #101218;
+    --ok: #3fb950;
+    --warn: #e3b341;
+    --err: #f85149;
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
+    --radius: 8px;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f3f3f3;
+    --bg-sidebar: #ececec;
+    --card: #ffffff;
+    --card-hover: #f9f9fb;
+    --input: #fbfbfc;
+    --border: rgba(0, 0, 0, 0.08);
+    --border-strong: rgba(0, 0, 0, 0.15);
+    --text: #1a1a1e;
+    --muted: #5f6570;
+    --accent: #0067c0;
+    --accent-hover: #0058a3;
+    --accent-fg: #ffffff;
+    --ok: #1a7f37;
+    --warn: #9a6700;
+    --err: #cf222e;
+    --shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  }
+  * { box-sizing: border-box; user-select: none; }
+  button, input, textarea, select { font: inherit; color: var(--text); }
+  input, textarea, select { user-select: text; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.34); }
+  :root[data-theme="light"] ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.18); }
+  :root[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.34); }
+
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    font-size: 13.5px; line-height: 1.45;
+  }
+  .shell { display: grid; grid-template-columns: 224px 1fr; height: 100vh; }
+
+  .sidebar {
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    padding: 14px 10px 12px;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+
+  .nav-btn {
+    position: relative; display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; border-radius: 6px; border: none; background: transparent;
+    color: var(--text); cursor: pointer; text-align: left; font-size: 13.5px;
+    transition: background 0.12s;
+  }
+  .nav-btn:hover { background: var(--card-hover); }
+  .nav-btn.active { background: var(--card); font-weight: 600; }
+  .nav-btn.active::before {
+    content: ""; position: absolute; left: 2px; top: 8px; bottom: 8px;
+    width: 3px; border-radius: 3px; background: var(--accent);
+  }
+  .nav-btn svg { width: 16px; height: 16px; opacity: 0.85; flex-shrink: 0; }
+  .sidebar-foot {
+    margin-top: auto; padding: 10px 8px 2px;
+    border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px;
+  }
+  .status-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); padding: 2px 4px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--ok); }
+  .link-btn {
+    background: transparent; border: none; color: var(--accent); cursor: pointer;
+    font-size: 12px; text-align: left; padding: 4px; border-radius: 5px;
+  }
+  .link-btn:hover { background: var(--card-hover); }
+
+  .content { overflow-y: auto; padding: 28px clamp(24px, 4vw, 56px) 44px; }
+  .page { display: none; max-width: 1020px; width: 100%; margin: 0 auto; }
+  .page.active { display: block; animation: fadeIn 0.14s ease-out; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+  .lead { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+  h2 { margin: 22px 0 10px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden; margin-bottom: 12px;
+  }
+  .row {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 13px 16px; border-bottom: 1px solid var(--border);
+  }
+  .row:last-child { border-bottom: none; }
+  .row-info { min-width: 0; flex: 1; }
+  .row-title { font-weight: 500; }
+  .row-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .test-result { font-size: 12px; margin-top: 6px; padding: 6px 9px; border-radius: 6px; word-break: break-word; }
+  .test-result.ok { background: rgba(63, 185, 80, 0.13); color: var(--ok); }
+  .test-result.err { background: rgba(248, 81, 73, 0.13); color: var(--err); }
+
+  select, input[type="text"], input[type="password"], input[type="number"], textarea {
+    background: var(--input); border: 1px solid var(--border-strong);
+    border-radius: 6px; padding: 6px 10px; outline: none; transition: border-color 0.12s;
+  }
+  select:focus, input:focus, textarea:focus { border-color: var(--accent); }
+  select { min-width: 200px; cursor: pointer; }
+  textarea { width: 100%; resize: vertical; min-height: 76px; }
+
+  .toggle { position: relative; width: 40px; height: 20px; flex-shrink: 0; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; border-radius: 999px; cursor: pointer;
+    background: transparent; border: 1.5px solid var(--muted); transition: 0.15s;
+  }
+  .slider::before {
+    content: ""; position: absolute; left: 3px; top: 2.5px;
+    width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: 0.15s;
+  }
+  .toggle input:checked + .slider { background: var(--accent); border-color: var(--accent); }
+  .toggle input:checked + .slider::before { transform: translateX(19px); background: var(--accent-fg); }
+
+  .btn {
+    padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border-strong);
+    background: var(--card-hover); color: var(--text); cursor: pointer; font-size: 13px;
+    font-weight: 500; transition: background 0.12s, border-color 0.12s;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; font-weight: 600; }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn.danger { color: var(--err); }
+  .btn.danger:hover { border-color: var(--err); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  .lang-toolbar { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .lang-toolbar input { flex: 1; min-width: 190px; }
+  .lang-filter-row {
+    padding: 8px 16px 0; display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap;
+  }
+  .lang-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .lang-pill {
+    padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-family: inherit;
+    border: 1px solid var(--border); background: var(--bg-input); color: var(--muted);
+    cursor: pointer; transition: background 0.1s, border-color 0.1s, color 0.1s;
+  }
+  .lang-pill:hover { background: var(--card-hover); color: var(--fg); }
+  .lang-pill.active {
+    border-color: var(--accent); background: rgba(96, 205, 255, 0.14);
+    color: var(--fg); font-weight: 600;
+  }
+  .lang-summary { font-size: 11.5px; color: var(--muted); }
+  .lang-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+    gap: 6px; padding: 10px 16px 14px; max-height: 360px; overflow-y: auto;
+  }
+  .lang-chip {
+    display: flex; align-items: center; gap: 8px; padding: 7px 10px;
+    border-radius: 6px; border: 1px solid var(--border); cursor: pointer;
+    font-size: 12.5px; transition: background 0.1s, border-color 0.1s;
+  }
+  .lang-chip:hover { background: var(--card-hover); }
+  .lang-chip.on { border-color: var(--accent); background: rgba(96, 205, 255, 0.08); }
+  .lang-chip.locked { opacity: 0.9; cursor: default; }
+  .lang-chip.available { opacity: 0.78; cursor: default; border-style: dashed; }
+  .lang-chip.available:hover { opacity: 1; }
+  .lang-title-wrap { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .lang-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; line-height: 1.2; }
+  .lang-sub {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 11px; color: var(--muted); line-height: 1.2;
+  }
+  .lang-code { font-family: "Cascadia Code", Consolas, monospace; font-size: 10.5px; color: var(--muted); }
+  .lang-empty { grid-column: 1 / -1; text-align: center; padding: 18px 8px; color: var(--muted); font-size: 12.5px; }
+  .lang-actions { margin-left: auto; display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .lang-tag {
+    font-size: 10.5px; padding: 1px 6px; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--muted); white-space: nowrap;
+  }
+  .lang-tag.builtin { color: var(--accent); border-color: rgba(96, 205, 255, 0.35); }
+  .lang-btn {
+    padding: 2px 7px; border-radius: 5px; font-size: 11px; font-family: inherit;
+    border: 1px solid var(--border); background: var(--bg-input); color: var(--fg);
+    cursor: pointer; transition: background 0.1s, border-color 0.1s;
+  }
+  .lang-btn:hover { background: var(--card-hover); border-color: var(--accent); }
+  .lang-btn.remove { padding: 1px 6px; color: var(--muted); }
+  .lang-btn.remove:hover { color: var(--err); border-color: var(--err); }
+  .lang-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .preview-stage {
+    border-radius: var(--radius); border: 1px solid var(--border);
+    padding: 28px 20px; margin-bottom: 16px;
+    display: flex; justify-content: center; align-items: center;
+    background: radial-gradient(circle at 20% 20%, rgba(14,165,233,0.16), transparent 55%),
+                radial-gradient(circle at 80% 80%, rgba(99,102,241,0.14), transparent 55%),
+                var(--bg-sidebar);
+  }
+  .preview-bubble { width: 390px; border-radius: 10px; padding: 14px; transition: all 0.2s; position: relative; }
+  .pb-accent-bar { height: 4px; border-radius: 4px; margin-bottom: 9px; display: none; }
+  .pb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .pb-source { font-size: 11px; padding: 2px 7px; border-radius: 5px; }
+  .pb-right { display: flex; align-items: center; gap: 6px; }
+  .pb-copy { font-size: 11px; padding: 2px 8px; border-radius: 5px; cursor: pointer; }
+  .pb-chip { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 5px; }
+  .pb-text { font-size: 15px; line-height: 1.45; }
+  .pb-hint { font-size: 11px; margin-top: 8px; opacity: 0.72; }
+
+  .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .theme-card {
+    background: var(--card); color: var(--text);
+    border: 1.5px solid var(--border); border-radius: var(--radius);
+    padding: 12px 14px; cursor: pointer; text-align: left; transition: 0.12s;
+  }
+  .theme-card:hover { background: var(--card-hover); }
+  .theme-card.active { border-color: var(--accent); }
+  .theme-swatch { display: flex; gap: 5px; margin-bottom: 8px; }
+  .swatch-dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--border-strong); }
+
+  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500; }
+  .badge.ok { background: rgba(63, 185, 80, 0.14); color: var(--ok); }
+  .badge.warn { background: rgba(227, 179, 65, 0.16); color: var(--warn); }
+  .badge.error { background: rgba(248, 81, 73, 0.16); color: var(--err); }
+  .badge.muted { background: var(--card-hover); color: var(--muted); }
+
+  kbd {
+    display: inline-block; padding: 3px 9px; border-radius: 5px;
+    background: var(--input); border: 1px solid var(--border-strong);
+    font-family: "Cascadia Code", Consolas, monospace; font-size: 12px;
+    min-width: 96px; text-align: center;
+  }
+
+  .backdrop {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
+    display: none; place-items: center; z-index: 50; padding: 20px;
+  }
+  .backdrop.open { display: grid; }
+  .modal {
+    width: min(490px, 100%); max-height: 90vh; overflow-y: auto;
+    background: var(--card); border: 1px solid var(--border-strong);
+    border-radius: 10px; box-shadow: var(--shadow); padding: 20px 22px;
+  }
+  .modal h3 { margin: 0 0 12px; font-size: 17px; font-weight: 600; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field input, .field select { width: 100%; }
+  .capture-box { border: 2px dashed var(--accent); border-radius: 8px; padding: 22px; text-align: center; margin: 12px 0; background: var(--input); }
+  .capture-combo { font-family: "Cascadia Code", Consolas, monospace; font-size: 20px; font-weight: 600; margin-bottom: 6px; }
+
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 100;
+    background: var(--card); border: 1px solid var(--border-strong);
+    border-left: 3px solid var(--accent); border-radius: 7px;
+    padding: 10px 14px; box-shadow: var(--shadow); font-size: 13px;
+    opacity: 0; transform: translateY(8px); pointer-events: none; transition: 0.18s;
+  }
+  .toast.show { opacity: 1; transform: none; }
+  .toast.error { border-left-color: var(--err); }
+
+  .wallet-list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 12px; }
+  .wallet-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--bg-input); cursor: pointer; text-align: left; width: 100%;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .wallet-item:hover { border-color: var(--accent); background: var(--card-hover); }
+  .wallet-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .wallet-net { font-size: 12px; font-weight: 600; color: var(--text); }
+  .wallet-addr {
+    font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px; color: var(--muted);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text;
+  }
+  .wallet-copy {
+    font-size: 11.5px; padding: 3px 9px; border-radius: 5px; flex-shrink: 0;
+    border: 1px solid var(--border); background: var(--card); color: var(--text);
+  }
+  .wallet-item.copied { border-color: var(--ok); }
+  .wallet-item.copied .wallet-copy { color: var(--ok); border-color: var(--ok); }
+  .donate-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border);
+    font-size: 11.5px; color: var(--muted);
+  }
+  .link-btn.update-ready { color: var(--accent); font-weight: 600; }
+  .update-box {
+    margin: 12px 0; padding: 12px 14px; border-radius: 7px;
+    border: 1px solid var(--border); background: var(--bg-input);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .update-ver-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .update-ver-text { font-family: "Cascadia Code", Consolas, monospace; font-size: 13px; font-weight: 600; }
+  .update-notes {
+    margin-top: 6px; max-height: 170px; overflow-y: auto; white-space: pre-wrap;
+    font-size: 12px; line-height: 1.45; color: var(--muted);
+    padding-top: 8px; border-top: 1px solid var(--border);
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <button class="nav-btn active" data-tab="general">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg>
+      <span data-i18n="nav_general"></span>
+    </button>
+    <button class="nav-btn" data-tab="appearance">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="14" rx="3"/><path d="M8 20h8"/></svg>
+      <span data-i18n="nav_appearance"></span>
+    </button>
+    <button class="nav-btn" data-tab="llm">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg>
+      <span data-i18n="nav_llm"></span>
+    </button>
+    <button class="nav-btn" data-tab="hotkeys">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 15h8"/></svg>
+      <span data-i18n="nav_hotkeys"></span>
+    </button>
+
+    <div class="sidebar-foot">
+      <div class="status-pill"><span id="daemonDot" class="dot"></span><span id="daemonText"></span></div>
+      <button class="link-btn" id="openConfigBtn" data-i18n="open_config"></button>
+      <button class="link-btn" id="openUpdateBtn" style="color:var(--muted);" data-i18n="check_updates"></button>
+      <button class="link-btn" id="openDonateBtn" style="color:var(--muted);" data-i18n="support_project"></button>
+      <div class="status-pill" id="appVersion" style="opacity:0.65;font-size:11px;padding-top:2px;"></div>
+    </div>
+  </aside>
+
+  <main class="content">
+    <!-- GENERAL -->
+    <section class="page active" id="page-general">
+      <h1 data-i18n="gen_title"></h1>
+      <p class="lead" data-i18n="gen_lead"></p>
+
+      <div class="card">
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="native_lang"></div>
+            <div class="row-desc" data-i18n="native_lang_desc"></div>
+          </div>
+          <select id="nativeLang"></select>
+        </div>
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="compose_lang"></div>
+            <div class="row-desc" data-i18n="compose_lang_desc"></div>
+          </div>
+          <select id="composeLang"></select>
+        </div>
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="read_lang"></div>
+            <div class="row-desc" data-i18n="read_lang_desc"></div>
+          </div>
+          <select id="readLang"></select>
+        </div>
+      </div>
+
+      <h2 data-i18n="sec_behavior"></h2>
+      <div class="card">
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="ui_lang"></div>
+            <div class="row-desc" data-i18n="ui_lang_desc"></div>
+          </div>
+          <select id="uiLang"></select>
+        </div>
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="auto_insert"></div>
+            <div class="row-desc" data-i18n="auto_insert_desc"></div>
+          </div>
+          <label class="toggle"><input type="checkbox" id="autoInsert" /><span class="slider"></span></label>
+        </div>
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="selection_icon"></div>
+            <div class="row-desc" data-i18n="selection_icon_desc"></div>
+          </div>
+          <label class="toggle"><input type="checkbox" id="selectionIcon" /><span class="slider"></span></label>
+        </div>
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="autostart"></div>
+            <div class="row-desc" data-i18n="autostart_desc"></div>
+          </div>
+          <label class="toggle"><input type="checkbox" id="autostart" /><span class="slider"></span></label>
+        </div>
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="hints"></div>
+            <div class="row-desc" data-i18n="hints_desc"></div>
+          </div>
+          <label class="toggle"><input type="checkbox" id="hintsToggle" /><span class="slider"></span></label>
+        </div>
+      </div>
+
+      <h2><span data-i18n="sec_languages"></span> (<span id="langCount">0</span>)</h2>
+      <div class="card">
+        <div class="lang-toolbar">
+          <input type="text" id="langFilter" />
+          <button class="btn" id="installPopularLangsBtn" data-i18n="lang_install_popular"></button>
+          <button class="btn" id="openLangpacksBtn" data-i18n="lang_open_folder"></button>
+        </div>
+        <div class="lang-filter-row">
+          <div class="lang-pills" id="langStatusPills">
+            <button type="button" class="lang-pill active" data-lang-status="all" id="pillLangAll"></button>
+            <button type="button" class="lang-pill" data-lang-status="installed" id="pillLangInstalled"></button>
+            <button type="button" class="lang-pill" data-lang-status="available" id="pillLangAvailable"></button>
+          </div>
+          <div class="lang-summary" id="langSummary"></div>
+        </div>
+        <div class="lang-grid" id="langGrid"></div>
+      </div>
+    </section>
+
+    <!-- APPEARANCE -->
+    <section class="page" id="page-appearance">
+      <h1 data-i18n="app_title"></h1>
+      <p class="lead" data-i18n="app_lead"></p>
+
+      <div class="preview-stage">
+        <div class="preview-bubble" id="previewBubble">
+          <div class="pb-accent-bar" id="pbAccentBar"></div>
+          <div class="pb-head">
+            <span class="pb-source" id="pbSource">mozhi · en</span>
+            <div class="pb-right">
+              <span class="pb-copy" id="pbCopy"></span>
+              <span class="pb-chip" id="pbChip">ru</span>
+            </div>
+          </div>
+          <div class="pb-text" id="pbText"></div>
+          <div class="pb-hint" id="pbHint"></div>
+        </div>
+      </div>
+
+      <h2 data-i18n="sec_themes"></h2>
+      <div class="theme-grid" id="themeGrid"></div>
+    </section>
+
+    <!-- ENGINES & LLM -->
+    <section class="page" id="page-llm">
+      <h1 data-i18n="llm_title"></h1>
+      <p class="lead" data-i18n="llm_lead"></p>
+
+      <div class="card">
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="engine_default"></div>
+            <div class="row-desc" data-i18n="engine_default_desc"></div>
+          </div>
+          <select id="engineDefault"></select>
+        </div>
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="engine_fallback"></div>
+            <div class="row-desc" data-i18n="engine_fallback_desc"></div>
+          </div>
+          <select id="engineFallback"></select>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;margin:22px 0 10px;">
+        <h2 style="margin:0;" data-i18n="sec_connections"></h2>
+        <button class="btn primary" id="addConnBtn" data-i18n="add_conn"></button>
+      </div>
+      <div class="card" id="connList"></div>
+
+      <h2 data-i18n="sec_style"></h2>
+      <div class="card">
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="style"></div>
+            <div class="row-desc" data-i18n="style_desc"></div>
+          </div>
+          <select id="llmStyle"></select>
+        </div>
+        <div class="row" style="display:block;">
+          <div class="row-title" style="margin-bottom:6px;" data-i18n="prompt"></div>
+          <textarea id="llmPrompt"></textarea>
+        </div>
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title"><span data-i18n="temperature"></span>: <span id="tempVal">0.20</span></div>
+            <div class="row-desc" data-i18n="temperature_desc"></div>
+          </div>
+          <input type="range" id="llmTemp" min="0" max="1.5" step="0.05" style="width:180px;" />
+        </div>
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="max_tokens"></div>
+            <div class="row-desc" data-i18n="max_tokens_desc"></div>
+          </div>
+          <input type="number" id="llmMaxTokens" min="64" max="32768" step="64" style="width:110px;" />
+        </div>
+        <div class="row">
+          <div class="row-desc" data-i18n="save_engine_hint"></div>
+          <button class="btn primary" id="saveEngineBtn" data-i18n="save_engine"></button>
+        </div>
+      </div>
+
+      <h2 data-i18n="sec_offline"></h2>
+      <div class="card">
+        <div class="row" style="align-items:flex-start;">
+          <div class="row-info">
+            <div class="row-title" data-i18n="lt_title"></div>
+            <div class="row-desc" data-i18n="lt_desc"></div>
+            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+              <input type="text" id="ltUrl" style="flex:1;min-width:220px;" placeholder="http://127.0.0.1:5000" />
+              <input type="password" id="ltKey" style="width:170px;" />
+              <button class="btn" id="testLtBtn" data-i18n="btn_test"></button>
+            </div>
+            <div id="ltTestResult"></div>
+          </div>
+        </div>
+        <div class="row" style="align-items:flex-start;">
+          <div class="row-info">
+            <div class="row-title"><span data-i18n="sd_title"></span> <span id="sdBadge" class="badge muted" style="margin-left:6px;"></span></div>
+            <div class="row-desc" data-i18n="sd_desc"></div>
+            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+              <input type="text" id="sdDirs" style="flex:1;min-width:240px;" />
+              <button class="btn" id="openDictsBtn" data-i18n="sd_open_dir"></button>
+            </div>
+            <div class="row-desc" id="sdListHint" style="margin-top:4px;"></div>
+          </div>
+        </div>
+        <div class="row" style="align-items:flex-start;">
+          <div class="row-info">
+            <div class="row-title"><span data-i18n="gd_title"></span> <span id="gdBadge" class="badge muted" style="margin-left:6px;"></span></div>
+            <div class="row-desc" data-i18n="gd_desc"></div>
+            <input type="text" id="gdPath" style="width:100%;margin-top:8px;" />
+          </div>
+        </div>
+        <div class="row">
+          <div class="row-desc" data-i18n="offline_save_hint"></div>
+          <button class="btn primary" id="saveOfflineBtn" data-i18n="save_offline"></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOTKEYS -->
+    <section class="page" id="page-hotkeys">
+      <h1 data-i18n="hk_title"></h1>
+      <p class="lead" data-i18n="hk_lead"></p>
+
+      <div class="card" id="hotkeyList"></div>
+
+      <div class="card" style="margin-top:12px;">
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="ocr_status_title"></div>
+            <div class="row-desc" id="ocrStatusDesc"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="btn-row" style="margin-top:12px;">
+        <button class="btn" id="resetHotkeysBtn" data-i18n="reset_hotkeys"></button>
+        <button class="btn" id="refreshHotkeysBtn" data-i18n="recheck_hotkeys"></button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Hotkey capture modal -->
+<div class="backdrop" id="hotkeyModal">
+  <div class="modal">
+    <h3 id="hkModalTitle"></h3>
+    <div class="row-desc" data-i18n="hk_modal_desc"></div>
+    <div class="capture-box">
+      <div class="capture-combo" id="hkCaptureText"></div>
+      <div id="hkProbeStatus" class="row-desc"></div>
+    </div>
+    <div class="btn-row" style="justify-content:space-between;">
+      <button class="btn danger" id="hkClearBtn" data-i18n="disable"></button>
+      <div class="btn-row">
+        <button class="btn" id="hkCancelBtn" data-i18n="cancel"></button>
+        <button class="btn primary" id="hkSaveBtn" disabled data-i18n="save"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Connection modal -->
+<div class="backdrop" id="connModal">
+  <div class="modal">
+    <h3 id="connModalTitle"></h3>
+    <div class="field">
+      <label data-i18n="cm_provider"></label>
+      <select id="cmProvider"></select>
+    </div>
+    <div class="field">
+      <label data-i18n="cm_label"></label>
+      <input type="text" id="cmLabel" />
+    </div>
+    <div class="field" id="cmUrlWrap">
+      <label data-i18n="cm_url"></label>
+      <input type="text" id="cmUrl" placeholder="https://api.openai.com/v1" />
+    </div>
+    <div class="field" id="cmKeyWrap">
+      <label data-i18n="cm_key"></label>
+      <input type="password" id="cmKey" />
+    </div>
+    <div class="field" id="cmOAuthWrap" style="display:none;">
+      <label data-i18n="cm_oauth"></label>
+      <div class="btn-row">
+        <button class="btn primary" id="cmOAuthBtn" type="button" data-i18n="cm_oauth_btn"></button>
+        <span class="row-desc" id="cmOAuthStatus"></span>
+      </div>
+    </div>
+    <div class="field">
+      <label data-i18n="cm_model"></label>
+      <div class="btn-row" style="flex-wrap:nowrap;">
+        <input type="text" id="cmModel" placeholder="gpt-4o-mini" style="flex:1;" list="cmModelOptions" />
+        <datalist id="cmModelOptions"></datalist>
+        <button class="btn" id="cmFetchModelsBtn" type="button" data-i18n="cm_list"></button>
+      </div>
+      <div class="row-desc" id="cmModelsHint" style="margin-top:4px;"></div>
+    </div>
+    <div class="btn-row" style="justify-content:flex-end;margin-top:16px;">
+      <button class="btn" id="cmCancelBtn" data-i18n="cancel"></button>
+      <button class="btn primary" id="cmSaveBtn" data-i18n="save"></button>
+    </div>
+  </div>
+</div>
+
+<div class="backdrop" id="donateModal">
+  <div class="modal" style="max-width:490px;">
+    <h3 data-i18n="donate_title"></h3>
+    <div class="row-desc" data-i18n="donate_desc"></div>
+    <div class="wallet-list">
+      <button type="button" class="wallet-item" data-wallet="0x226Fd19A67DEA7601253508504483dbFe5DeA002" data-wallet-label="USDT (ERC-20)">
+        <span class="wallet-meta">
+          <span class="wallet-net">USDT (ERC-20)</span>
+          <span class="wallet-addr">0x226Fd19A67DEA7601253508504483dbFe5DeA002</span>
+        </span>
+        <span class="wallet-copy" data-i18n="wallet_copy"></span>
+      </button>
+      <button type="button" class="wallet-item" data-wallet="TRChh3Ca5gZzYnJbpNS9mRU9dUHNEPABRa" data-wallet-label="USDT (TRC-20)">
+        <span class="wallet-meta">
+          <span class="wallet-net">USDT (TRC-20)</span>
+          <span class="wallet-addr">TRChh3Ca5gZzYnJbpNS9mRU9dUHNEPABRa</span>
+        </span>
+        <span class="wallet-copy" data-i18n="wallet_copy"></span>
+      </button>
+      <button type="button" class="wallet-item" data-wallet="bc1qntx0j87mfwcxrhytxyxzgnneeu3sga0e8z4q6e" data-wallet-label="Bitcoin (BTC)">
+        <span class="wallet-meta">
+          <span class="wallet-net">Bitcoin (BTC)</span>
+          <span class="wallet-addr">bc1qntx0j87mfwcxrhytxyxzgnneeu3sga0e8z4q6e</span>
+        </span>
+        <span class="wallet-copy" data-i18n="wallet_copy"></span>
+      </button>
+    </div>
+    <div class="donate-foot">
+      <span id="donateFootMeta">puptr · GPL-3.0-only · © dcnck</span>
+      <button type="button" class="btn" id="donateCloseBtn" data-i18n="close"></button>
+    </div>
+  </div>
+</div>
+
+<div class="backdrop" id="updateModal">
+  <div class="modal" style="max-width:500px;">
+    <h3 data-i18n="upd_title"></h3>
+    <div class="row-desc" data-i18n="upd_desc"></div>
+    <div class="update-box">
+      <div class="update-ver-row">
+        <span class="update-ver-text" id="updVersionLine"></span>
+        <span class="badge muted" id="updStatusBadge"></span>
+      </div>
+      <div class="row-desc" id="updStatusDetail"></div>
+      <div class="update-notes" id="updNotes" style="display:none;"></div>
+    </div>
+    <div class="btn-row" style="justify-content:space-between;margin-top:14px;">
+      <div class="btn-row">
+        <button type="button" class="btn" id="updRecheckBtn" data-i18n="upd_recheck"></button>
+        <button type="button" class="btn" id="updGithubBtn" data-i18n="upd_github"></button>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn" id="updCloseBtn" data-i18n="close"></button>
+        <button type="button" class="btn primary" id="updInstallBtn" style="display:none;" data-i18n="upd_install_now"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const I18N = {
+  ru: {
+    nav_general: 'Общее и языки',
+    nav_appearance: 'Оформление',
+    nav_llm: 'Движки и LLM',
+    nav_hotkeys: 'Горячие клавиши',
+    open_config: 'Открыть config.toml…',
+    check_updates: '↻ Проверить обновления',
+    update_available_btn: (v) => `⬆ Доступна v${v}`,
+    upd_title: 'Обновление puptr',
+    upd_desc: 'Проверка свежих релизов на GitHub с обязательной проверкой контрольной суммы SHA-256. Настройки, ключи и языковые пакеты сохраняются.',
+    upd_checking: 'Проверка обновлений…',
+    upd_up_to_date: 'Актуальная версия',
+    upd_up_to_date_desc: 'У вас уже установлена последняя доступная версия.',
+    upd_no_releases: 'Релизов ещё нет',
+    upd_no_releases_desc: 'На GitHub пока не опубликован ни один релиз — вы используете локальную сборку.',
+    upd_available: (v) => `Доступна v${v}`,
+    upd_available_desc: 'Нажмите «Обновить сейчас» — программа сама скачает обновление, проверит SHA-256 и перезапустится в трее.',
+    upd_manual_desc: 'Автообновление для этого релиза недоступно — откройте страницу релиза на GitHub.',
+    upd_recheck: 'Проверить снова',
+    upd_github: 'На GitHub',
+    upd_install_now: 'Обновить сейчас',
+    upd_installing: 'Скачивание и проверка SHA-256…',
+    upd_restarting: 'Обновление запущено — puptr сейчас перезапустится в трее…',
+    upd_err_badge: 'Ошибка',
+    support_project: '♡ Поддержать проект',
+    donate_title: 'Поддержать puptr',
+    donate_desc: 'puptr полностью бесплатен и открыт под лицензией GPL-3.0. Если программа помогает в работе — можно поддержать автора (dcnck). Нажмите на адрес, чтобы скопировать.',
+    wallet_copy: 'Копировать',
+    wallet_copied: 'Скопировано ✓',
+    toast_wallet_copied: (label) => `Адрес ${label} скопирован`,
+    close: 'Закрыть',
+    daemon_on: 'puptr работает в трее',
+    daemon_off: 'Фоновый процесс не запущен',
+    gen_title: 'Общее и языки',
+    gen_lead: 'Направление умного перевода, поведение автовставки и активные языки определения.',
+    native_lang: 'Родной язык',
+    native_lang_desc: 'Текст на этом языке считается вашим черновиком и переводится на язык ниже',
+    compose_lang: 'Переводить родной текст на',
+    compose_lang_desc: 'Язык, на который переводится ваш текст при автовставке',
+    read_lang: 'Чужой текст переводить на',
+    read_lang_desc: 'Язык, на который переводятся иностранные фразы в облачке',
+    sec_behavior: 'Поведение',
+    ui_lang: 'Язык интерфейса',
+    ui_lang_desc: 'Язык окна настроек, меню в трее и подсказок в облачке',
+    ui_lang_auto: 'Авто (язык системы)',
+    auto_insert: 'Автовставка родного текста',
+    auto_insert_desc: 'Заменять выделенный родной текст переводом прямо в поле ввода (синхронизируется с треем)',
+    selection_icon: 'Значок при выделении мышью',
+    selection_icon_desc: 'Показывать маленькое облачко у курсора после выделения текста (перевод без клавиатуры)',
+    autostart: 'Автозапуск с Windows',
+    autostart_desc: 'Тихий запуск в системном трее при входе в систему (HKCU\\Run)',
+    hints: 'Подсказки в облачке',
+    hints_desc: 'Показывать строку с быстрыми действиями и хоткеями внизу облачка',
+    sec_languages: 'Языки и пакеты определения',
+    lang_count_of: 'из',
+    lang_search: 'Найти язык: корейский, немецкий, японский, фарси…',
+    lang_filter_all: (n) => `Все (${n})`,
+    lang_filter_installed: (n) => `Установленные (${n})`,
+    lang_filter_available: (n) => `Не установленные (${n})`,
+    lang_empty: 'По этому запросу языки не найдены',
+    lang_install_popular: 'Установить популярные',
+    lang_open_folder: 'Папка пакетов…',
+    lang_builtin: 'Встроен',
+    lang_install: 'Установить',
+    lang_installing: '…',
+    lang_remove_title: 'Удалить языковой пакет',
+    lang_kb: 'КБ',
+    lang_summary: (installed, total, kb) =>
+      `Пакеты автоопределения: ${installed} из ${total} (~${kb} КБ)`,
+    toast_lang_installed: (code) => `Языковой пакет ${code} установлен`,
+    toast_lang_removed: (code) => `Языковой пакет ${code} удалён`,
+    toast_lang_popular_done: (n) => n > 0 ? `Установлено пакетов: ${n}` : 'Все популярные языки уже установлены',
+    app_title: 'Оформление облачка',
+    app_lead: 'Выберите тему — изменения применяются в облачке автоматически.',
+    sec_themes: 'Темы',
+    pb_copy: 'Копировать',
+    pb_text: 'Быстрый перевод выделенного текста без переключения окон.',
+    pb_hint: (hk) => `Клик по движку или языку — сменить · Esc или ${hk} — закрыть`,
+    llm_title: 'Движки и нейросеть',
+    llm_lead: 'Бесплатные переводчики работают сразу; для LLM ключи хранятся только в Диспетчере учётных данных Windows.',
+    engine_default: 'Основной движок',
+    engine_default_desc: 'Используется по умолчанию при каждом переводе',
+    engine_fallback: 'Запасной движок',
+    engine_fallback_desc: 'Сработает, если основной не ответил',
+    none: 'Нет',
+    sec_connections: 'Подключения нейросетей',
+    add_conn: '+ Добавить подключение',
+    no_conns: 'Подключений пока нет — нажмите «+ Добавить подключение» для OpenAI, ChatGPT, Ollama, Gemini или OpenRouter.',
+    badge_active: 'Активно',
+    badge_local: 'Локально (без ключа)',
+    badge_key_ok: 'Ключ в сейфе',
+    badge_oauth_ok: 'Вход выполнен',
+    badge_key_missing: 'Ключ не задан',
+    model_unset: 'модель не указана',
+    btn_select: 'Выбрать',
+    btn_test: 'Проверить',
+    btn_testing: 'Проверка…',
+    btn_edit: 'Изменить',
+    btn_delete: 'Удалить',
+    sec_style: 'Стиль перевода нейросети',
+    style: 'Стиль',
+    style_desc: 'Готовый пресет или собственная системная инструкция',
+    prompt: 'Инструкция для модели',
+    temperature: 'Температура',
+    temperature_desc: 'Ниже — точнее и стабильнее; выше — свободнее формулировки',
+    max_tokens: 'Лимит ответа (токенов)',
+    max_tokens_desc: 'Ограничение длины ответа модели',
+    save_engine_hint: 'Изменения стиля сохраняются кнопкой справа',
+    save_engine: 'Сохранить настройки движка',
+    hk_title: 'Горячие клавиши',
+    hk_lead: 'Глобальные сочетания клавиш. Раскладка не важна — сохраняются и подхватываются на лету.',
+    ocr_status_title: 'Встроенный офлайн OCR Windows 11',
+    ocr_status_langs: (list) => `Доступные языки распознавания в системе: ${list}. Новые добавляются в «Параметры Windows → Время и язык → Язык и регион».`,
+    ocr_status_none: 'Языковые пакеты Windows OCR не найдены. Установите языки в «Параметры Windows → Время и язык → Язык и регион».',
+    reset_hotkeys: 'Сбросить по умолчанию',
+    recheck_hotkeys: 'Проверить занятость снова',
+    hk_modal_prefix: 'Хоткей',
+    hk_modal_desc: 'Нажмите нужное сочетание клавиш (Ctrl, Alt, Shift, Win + буква / цифра / F1–F12 / Space).',
+    hk_press: 'Нажмите клавиши…',
+    hk_wait: 'Нажмите новое сочетание на клавиатуре',
+    hk_need_mod: 'Нужен модификатор + клавиша',
+    hk_supported: 'Поддерживаются Ctrl/Alt/Shift/Win + A–Z, 0–9, F1–F12, Space',
+    disable: 'Отключить',
+    cancel: 'Отмена',
+    save: 'Сохранить',
+    cm_new: 'Новое подключение LLM',
+    cm_edit: 'Подключение',
+    cm_provider: 'Провайдер',
+    cm_label: 'Название',
+    cm_label_ph: 'Например, OpenAI или Ollama',
+    cm_url: 'Адрес API (OpenAI-совместимый)',
+    cm_key: 'Ключ API (сохранится в системный сейф Windows, не в config.toml)',
+    cm_key_ph: 'Оставьте пустым, чтобы не менять сохранённый ключ',
+    cm_key_ollama: 'Для локального Ollama ключ не обязателен',
+    cm_oauth: 'Вход по подписке ChatGPT (OAuth через браузер)',
+    cm_oauth_btn: 'Войти через браузер…',
+    cm_oauth_wait: 'Откройте браузер и подтвердите вход…',
+    cm_oauth_done: 'Выполнен вход',
+    cm_oauth_connected: 'Подключён',
+    cm_model: 'Модель',
+    cm_list: 'Список',
+    cm_fetching: 'Запрашиваю список моделей…',
+    cm_found_models: (n) => `Найдено моделей: ${n} (выберите из списка в поле выше)`,
+    cm_no_models: 'Провайдер не вернул список — введите имя модели вручную.',
+    toast_saved: 'Сохранено',
+    toast_engine_saved: 'Настройки движка сохранены',
+    toast_conn_saved: 'Подключение сохранено',
+    toast_conn_deleted: 'Подключение удалено',
+    toast_autostart_on: 'Автозапуск включён',
+    toast_autostart_off: 'Автозапуск отключён',
+    toast_hk_reset: 'Хоткеи сброшены по умолчанию',
+    toast_hk_disabled: 'Хоткей отключён',
+    toast_oauth_ok: 'Вход в ChatGPT выполнен',
+    test_ok: (ms, text) => `✓ Работает (${ms} мс): «${text}»`,
+    test_err: (err) => `✗ Не отвечает: ${err}`,
+    themes: {
+      'fluent': ['Системная (авто)', 'Автоматически подстраивается под светлую и тёмную тему системы'],
+      'fluent-dark': ['Fluent тёмная', 'Строгая тёмная панель с мягкой тенью и синим акцентом'],
+      'fluent-light': ['Fluent светлая', 'Светлая панель в стиле Fluent для светлых приложений'],
+      'anime': ['Fantasy', 'Фирменная тёмная панель с неоновым контуром и звёздочкой'],
+      'plain': ['Минимализм', 'Лаконичная тёмная панель без украшений'],
+    },
+    engines: {
+      mozhi: 'Mozhi (бесплатно)',
+      google: 'Google Translate (бесплатно)',
+      libretranslate: 'LibreTranslate (локальный сервер)',
+      stardict: 'StarDict (офлайн-словари)',
+      llm: 'Нейросеть (LLM)',
+    },
+    sec_offline: 'Закрытый контур и офлайн-движки',
+    lt_title: 'LibreTranslate (локальный / корпоративный сервер)',
+    lt_desc: 'Быстрый офлайн-перевод на CPU (Argos Translate) без GPU и выхода в интернет',
+    lt_key_ph: 'Ключ (необязательно)',
+    lt_key_saved_ph: 'Ключ сохранён (пусто = не менять)',
+    sd_title: 'Офлайн-словари StarDict',
+    sd_desc: 'Файлы .ifo / .idx / .dict(.dz) — совместимы с базами GoldenDict и корпоративными глоссариями (пути через «;»)',
+    sd_open_dir: 'Открыть папку',
+    sd_count: (n) => n ? `Словарей: ${n}` : 'Нет словарей',
+    gd_title: 'GoldenDict / GoldenDict-ng',
+    gd_desc: 'Оставьте пустым для автопоиска — при наличии пункт «GoldenDict ↗» появится в меню облачка',
+    gd_path_ph: 'Автопоиск (или путь к goldendict.exe)',
+    gd_found: 'Найден',
+    gd_missing: 'Не найден',
+    offline_save_hint: 'Применяется сразу после сохранения',
+    save_offline: 'Сохранить локальные настройки',
+    toast_offline_saved: 'Локальные настройки сохранены',
+    styles: {
+      exact: 'Точный',
+      natural: 'Естественный',
+      work: 'Рабочая переписка',
+      casual: 'Неформальный',
+      custom: 'Свой',
+    },
+    hk_actions: {
+      smart: ['Перевод выделения', 'Умный перевод выделенного текста (с автовставкой родного)'],
+      clipboard: ['Перевод буфера обмена', 'Для терминалов, окон без Ctrl+C и картинок в буфере'],
+      ocr: ['Перевод области экрана (OCR)', 'Выделить прямоугольник на экране и перевести текст с картинки офлайн'],
+      pick_compose: ['Язык своего текста', 'Быстрый выбор языка перевода с родного'],
+      pick_read: ['Язык чужого текста', 'Быстрый выбор языка перевода чужого текста'],
+      tui: ['Открыть настройки', 'Вызвать окно настроек из любого приложения'],
+    },
+    hk_statuses: {
+      disabled: 'Отключён',
+      duplicate: 'Конфликт внутри puptr',
+      active: 'Активен в puptr',
+      free: 'Свободен',
+      busy: 'Занят другой программой',
+      invalid: 'Некорректный формат',
+    },
+  },
+  en: {
+    nav_general: 'General & Languages',
+    nav_appearance: 'Appearance',
+    nav_llm: 'Engines & LLM',
+    nav_hotkeys: 'Hotkeys',
+    open_config: 'Open config.toml…',
+    check_updates: '↻ Check for updates',
+    update_available_btn: (v) => `⬆ Update v${v}`,
+    upd_title: 'Update puptr',
+    upd_desc: 'Checks GitHub Releases and verifies the SHA-256 checksum before installing. Your config, keys, and language packs are preserved.',
+    upd_checking: 'Checking for updates…',
+    upd_up_to_date: 'Up to date',
+    upd_up_to_date_desc: 'You are already running the latest version.',
+    upd_no_releases: 'No releases yet',
+    upd_no_releases_desc: 'No public GitHub releases have been published yet.',
+    upd_available: (v) => `v${v} available`,
+    upd_available_desc: 'Click "Update now" to download, verify SHA-256, update in place, and relaunch in the tray.',
+    upd_manual_desc: 'In-place update is unavailable for this release — open it on GitHub instead.',
+    upd_recheck: 'Check again',
+    upd_github: 'GitHub',
+    upd_install_now: 'Update now',
+    upd_installing: 'Downloading & verifying SHA-256…',
+    upd_restarting: 'Updating in place — puptr will restart in the tray shortly…',
+    upd_err_badge: 'Error',
+    support_project: '♡ Support project',
+    donate_title: 'Support puptr',
+    donate_desc: 'puptr is completely free and open-source under GPL-3.0. If it saves you time, you can support the author (dcnck). Click any address to copy it.',
+    wallet_copy: 'Copy',
+    wallet_copied: 'Copied ✓',
+    toast_wallet_copied: (label) => `${label} address copied`,
+    close: 'Close',
+    daemon_on: 'puptr is running in tray',
+    daemon_off: 'Background process not running',
+    gen_title: 'General & Languages',
+    gen_lead: 'Smart translation direction, auto-insert behavior, and active detection languages.',
+    native_lang: 'Native language',
+    native_lang_desc: 'Text in this language is treated as your draft and translated into the target below',
+    compose_lang: 'Translate native text to',
+    compose_lang_desc: 'Target language when auto-inserting your native text',
+    read_lang: 'Translate foreign text to',
+    read_lang_desc: 'Target language shown in the popup bubble for foreign text',
+    sec_behavior: 'Behavior',
+    ui_lang: 'Interface language',
+    ui_lang_desc: 'Language of the settings window, tray menu, and popup hints',
+    ui_lang_auto: 'Auto (system language)',
+    auto_insert: 'Auto-insert native text',
+    auto_insert_desc: 'Replace selected native text directly in the input field (synced with tray)',
+    selection_icon: 'Selection icon on mouse highlight',
+    selection_icon_desc: 'Show a small floating cloud button near the cursor after selecting text (translate without keyboard)',
+    autostart: 'Start with Windows',
+    autostart_desc: 'Launch silently in the system tray at sign-in (HKCU\\Run)',
+    hints: 'Popup hints',
+    hints_desc: 'Show quick actions and hotkey tips at the bottom of the bubble',
+    sec_languages: 'Languages & Detection Packs',
+    lang_count_of: 'of',
+    lang_search: 'Search language: Korean, German, Japanese, Farsi…',
+    lang_filter_all: (n) => `All (${n})`,
+    lang_filter_installed: (n) => `Installed (${n})`,
+    lang_filter_available: (n) => `Not installed (${n})`,
+    lang_empty: 'No languages match your filter',
+    lang_install_popular: 'Install popular',
+    lang_open_folder: 'Packs folder…',
+    lang_builtin: 'Built-in',
+    lang_install: 'Install',
+    lang_installing: '…',
+    lang_remove_title: 'Remove language pack',
+    lang_kb: 'KB',
+    lang_summary: (installed, total, kb) =>
+      `Detection packs: ${installed} of ${total} (~${kb} KB)`,
+    toast_lang_installed: (code) => `Language pack ${code} installed`,
+    toast_lang_removed: (code) => `Language pack ${code} removed`,
+    toast_lang_popular_done: (n) => n > 0 ? `Installed ${n} language packs` : 'All popular languages are already installed',
+    app_title: 'Bubble Appearance',
+    app_lead: 'Pick a theme — changes apply to the popup automatically.',
+    sec_themes: 'Themes',
+    pb_copy: 'Copy',
+    pb_text: 'Instant translation of selected text without switching windows.',
+    pb_hint: (hk) => `Click engine or lang to switch · Esc or ${hk} to close`,
+    llm_title: 'Engines & LLM',
+    llm_lead: 'Free translators work out of the box; LLM keys are stored only in Windows Credential Manager.',
+    engine_default: 'Primary engine',
+    engine_default_desc: 'Used by default for every translation',
+    engine_fallback: 'Fallback engine',
+    engine_fallback_desc: 'Used automatically if the primary engine fails',
+    none: 'None',
+    sec_connections: 'LLM connections',
+    add_conn: '+ Add connection',
+    no_conns: 'No connections yet — click "+ Add connection" for OpenAI, ChatGPT, Ollama, Gemini, or OpenRouter.',
+    badge_active: 'Active',
+    badge_local: 'Local (no key)',
+    badge_key_ok: 'Key in vault',
+    badge_oauth_ok: 'Signed in',
+    badge_key_missing: 'Key missing',
+    model_unset: 'no model set',
+    btn_select: 'Use',
+    btn_test: 'Test',
+    btn_testing: 'Testing…',
+    btn_edit: 'Edit',
+    btn_delete: 'Delete',
+    sec_style: 'LLM translation style',
+    style: 'Style preset',
+    style_desc: 'Built-in preset or your own system instruction',
+    prompt: 'System instruction',
+    temperature: 'Temperature',
+    temperature_desc: 'Lower is more faithful and deterministic; higher is freer',
+    max_tokens: 'Max response tokens',
+    max_tokens_desc: 'Maximum length of the model output',
+    save_engine_hint: 'Save style changes with the button on the right',
+    save_engine: 'Save engine settings',
+    hk_title: 'Hotkeys',
+    hk_lead: 'Global keyboard shortcuts. Keyboard layout does not matter — changes apply immediately.',
+    ocr_status_title: 'Built-in Windows 11 Offline OCR',
+    ocr_status_langs: (list) => `Available system OCR languages: ${list}. Add more in Windows Settings → Time & language → Language & region.`,
+    ocr_status_none: 'No Windows OCR language packs found. Install languages in Windows Settings → Time & language → Language & region.',
+    reset_hotkeys: 'Reset to defaults',
+    recheck_hotkeys: 'Re-check availability',
+    hk_modal_prefix: 'Hotkey',
+    hk_modal_desc: 'Press the desired combination (Ctrl, Alt, Shift, Win + letter / digit / F1–F12 / Space).',
+    hk_press: 'Press keys…',
+    hk_wait: 'Press a new shortcut on your keyboard',
+    hk_need_mod: 'Modifier + key required',
+    hk_supported: 'Supported: Ctrl/Alt/Shift/Win + A–Z, 0–9, F1–F12, Space',
+    disable: 'Disable',
+    cancel: 'Cancel',
+    save: 'Save',
+    cm_new: 'New LLM connection',
+    cm_edit: 'Connection',
+    cm_provider: 'Provider',
+    cm_label: 'Name',
+    cm_label_ph: 'e.g. OpenAI or Ollama',
+    cm_url: 'API endpoint (OpenAI-compatible)',
+    cm_key: 'API key (saved to Windows Credential Manager, never to config.toml)',
+    cm_key_ph: 'Leave blank to keep existing key',
+    cm_key_ollama: 'Optional for local Ollama',
+    cm_oauth: 'Sign in with ChatGPT subscription (browser OAuth)',
+    cm_oauth_btn: 'Sign in via browser…',
+    cm_oauth_wait: 'Complete sign-in in your browser…',
+    cm_oauth_done: 'Signed in',
+    cm_oauth_connected: 'Connected',
+    cm_model: 'Model',
+    cm_list: 'List',
+    cm_fetching: 'Fetching models…',
+    cm_found_models: (n) => `Found ${n} models (pick from the dropdown above)`,
+    cm_no_models: 'Provider returned no models — enter the model ID manually.',
+    toast_saved: 'Saved',
+    toast_engine_saved: 'Engine settings saved',
+    toast_conn_saved: 'Connection saved',
+    toast_conn_deleted: 'Connection deleted',
+    toast_autostart_on: 'Autostart enabled',
+    toast_autostart_off: 'Autostart disabled',
+    toast_hk_reset: 'Hotkeys reset to defaults',
+    toast_hk_disabled: 'Hotkey disabled',
+    toast_oauth_ok: 'ChatGPT sign-in complete',
+    test_ok: (ms, text) => `✓ Working (${ms} ms): "${text}"`,
+    test_err: (err) => `✗ Failed: ${err}`,
+    themes: {
+      'fluent': ['System (auto)', 'Automatically follows your Windows light or dark mode'],
+      'fluent-dark': ['Fluent Dark', 'Clean dark panel with soft shadow and accent highlight'],
+      'fluent-light': ['Fluent Light', 'Light Fluent panel for bright apps and documents'],
+      'anime': ['Fantasy', 'Signature dark panel with neon border and sparkle'],
+      'plain': ['Minimal', 'Clean dark panel without decorations'],
+    },
+    engines: {
+      mozhi: 'Mozhi (free)',
+      google: 'Google Translate (free)',
+      libretranslate: 'LibreTranslate (local server)',
+      stardict: 'StarDict (offline dicts)',
+      llm: 'Neural (LLM)',
+    },
+    sec_offline: 'Air-gapped & Offline Engines',
+    lt_title: 'LibreTranslate (local / self-hosted server)',
+    lt_desc: 'Fast CPU offline translation (Argos Translate) with no GPU and no public internet',
+    lt_key_ph: 'API key (optional)',
+    lt_key_saved_ph: 'Key saved (leave blank to keep)',
+    sd_title: 'Offline StarDict dictionaries',
+    sd_desc: '.ifo / .idx / .dict(.dz) files — compatible with GoldenDict packs and company glossaries (separate paths with ";")',
+    sd_open_dir: 'Open folder',
+    sd_count: (n) => n ? `${n} dictionaries` : 'No dictionaries',
+    gd_title: 'GoldenDict / GoldenDict-ng',
+    gd_desc: 'Leave blank to auto-detect — when available, "GoldenDict ↗" appears in the bubble engine menu',
+    gd_path_ph: 'Auto-detect (or path to goldendict.exe)',
+    gd_found: 'Detected',
+    gd_missing: 'Not found',
+    offline_save_hint: 'Applies immediately after saving',
+    save_offline: 'Save offline settings',
+    toast_offline_saved: 'Offline settings saved',
+    styles: {
+      exact: 'Exact',
+      natural: 'Natural',
+      work: 'Work / Formal',
+      casual: 'Casual',
+      custom: 'Custom',
+    },
+    hk_actions: {
+      smart: ['Translate selection', 'Smart translate selected text (auto-inserts native text)'],
+      clipboard: ['Translate clipboard', 'For terminals, apps without Ctrl+C, and clipboard images'],
+      ocr: ['Translate screen area (OCR)', 'Select a screen region to recognize and translate text offline'],
+      pick_compose: ['Native target language', 'Quickly pick target language for your own text'],
+      pick_read: ['Foreign target language', 'Quickly pick target language for foreign text'],
+      tui: ['Open settings', 'Open this settings window from any app'],
+    },
+    hk_statuses: {
+      disabled: 'Disabled',
+      duplicate: 'Conflict inside puptr',
+      active: 'Active in puptr',
+      free: 'Available',
+      busy: 'In use by another app',
+      invalid: 'Invalid format',
+    },
+  },
+  uk: {
+    nav_general: 'Загальне та мови',
+    nav_appearance: 'Оформлення',
+    nav_llm: 'Рушії та LLM',
+    nav_hotkeys: 'Гарячі клавіші',
+    open_config: 'Відкрити config.toml…',
+    check_updates: '↻ Перевірити оновлення',
+    update_available_btn: (v) => `⬆ Доступна v${v}`,
+    upd_title: 'Оновлення puptr',
+    upd_desc: 'Перевірка нових релізів на GitHub із обовʼязковою перевіркою контрольної суми SHA-256. Налаштування, ключі та мовні пакети зберігаються.',
+    upd_checking: 'Перевірка оновлень…',
+    upd_up_to_date: 'Актуальна версія',
+    upd_up_to_date_desc: 'У вас уже встановлена остання доступна версія.',
+    upd_no_releases: 'Релізів ще немає',
+    upd_no_releases_desc: 'На GitHub поки не опубліковано жодного релізу.',
+    upd_available: (v) => `Доступна v${v}`,
+    upd_available_desc: 'Натисніть «Оновити зараз» — програма сама завантажить оновлення, перевірить SHA-256 і перезапуститься у треї.',
+    upd_manual_desc: 'Автооновлення для цього релізу недоступне — відкрийте сторінку на GitHub.',
+    upd_recheck: 'Перевірити знову',
+    upd_github: 'На GitHub',
+    upd_install_now: 'Оновити зараз',
+    upd_installing: 'Завантаження та перевірка SHA-256…',
+    upd_restarting: 'Оновлення запущено — puptr зараз перезапуститься у треї…',
+    upd_err_badge: 'Помилка',
+    support_project: '♡ Підтримати проєкт',
+    donate_title: 'Підтримати puptr',
+    donate_desc: 'puptr повністю безкоштовний і відкритий під ліцензією GPL-3.0. Якщо програма допомагає в роботі — можна підтримати автора (dcnck). Натисніть на адресу, щоб скопіювати.',
+    wallet_copy: 'Копіювати',
+    wallet_copied: 'Скопійовано ✓',
+    toast_wallet_copied: (label) => `Адресу ${label} скопійовано`,
+    close: 'Закрити',
+    daemon_on: 'puptr працює в треї',
+    daemon_off: 'Фоновий процес не запущено',
+    gen_title: 'Загальне та мови',
+    gen_lead: 'Напрямок розумного перекладу, поведінка автовставки та активні мови визначення.',
+    native_lang: 'Рідна мова',
+    native_lang_desc: 'Текст цією мовою вважається вашою чернеткою і перекладається на мову нижче',
+    compose_lang: 'Перекладати рідний текст на',
+    compose_lang_desc: 'Мова, якою перекладається ваш текст під час автовставки',
+    read_lang: 'Чужий текст перекладати на',
+    read_lang_desc: 'Мова, якою перекладаються іноземні фрази у хмарці',
+    sec_behavior: 'Поведінка',
+    ui_lang: 'Мова інтерфейсу',
+    ui_lang_desc: 'Мова вікна налаштувань, меню в треї та підказок у хмарці',
+    ui_lang_auto: 'Авто (мова системи)',
+    auto_insert: 'Автовставка рідного тексту',
+    auto_insert_desc: 'Замінювати виділений рідний текст перекладом просто в полі введення (синхронізується з треєм)',
+    selection_icon: 'Значок при виділенні мишею',
+    selection_icon_desc: 'Показувати маленьку хмарку біля курсора після виділення тексту (переклад без клавіатури)',
+    autostart: 'Автозапуск із Windows',
+    autostart_desc: 'Тихий запуск у системному треї при вході в систему (HKCU\\Run)',
+    hints: 'Підказки у хмарці',
+    hints_desc: 'Показувати рядок зі швидкими діями та гарячими клавішами внизу хмарки',
+    sec_languages: 'Мови та пакети визначення',
+    lang_count_of: 'із',
+    lang_search: 'Знайти мову: корейська, німецька, японська, фарсі…',
+    lang_filter_all: (n) => `Усі (${n})`,
+    lang_filter_installed: (n) => `Встановлені (${n})`,
+    lang_filter_available: (n) => `Не встановлені (${n})`,
+    lang_empty: 'За цим запитом мов не знайдено',
+    lang_install_popular: 'Встановити популярні',
+    lang_open_folder: 'Тека пакетів…',
+    lang_builtin: 'Вбудовано',
+    lang_install: 'Встановити',
+    lang_installing: '…',
+    lang_remove_title: 'Видалити мовний пакет',
+    lang_kb: 'КБ',
+    lang_summary: (installed, total, kb) =>
+      `Пакети автовизначення: ${installed} із ${total} (~${kb} КБ)`,
+    toast_lang_installed: (code) => `Мовний пакет ${code} встановлено`,
+    toast_lang_removed: (code) => `Мовний пакет ${code} видалено`,
+    toast_lang_popular_done: (n) => n > 0 ? `Встановлено пакетів: ${n}` : 'Усі популярні мови вже встановлені',
+    app_title: 'Оформлення хмарки',
+    app_lead: 'Оберіть тему — зміни застосовуються у хмарці автоматично.',
+    sec_themes: 'Теми',
+    pb_copy: 'Копіювати',
+    pb_text: 'Швидкий переклад виділеного тексту без перемикання вікон.',
+    pb_hint: (hk) => `Клік по рушію або мові — змінити · Esc або ${hk} — закрити`,
+    llm_title: 'Рушії та нейромережа',
+    llm_lead: 'Безкоштовні перекладачі працюють одразу; ключі LLM зберігаються лише у Диспетчері облікових даних Windows.',
+    engine_default: 'Основний рушій',
+    engine_default_desc: 'Використовується за замовчуванням для кожного перекладу',
+    engine_fallback: 'Запасний рушій',
+    engine_fallback_desc: 'Спрацює, якщо основний не відповів',
+    none: 'Немає',
+    sec_connections: 'Підключення нейромереж',
+    add_conn: '+ Додати підключення',
+    no_conns: 'Підключень ще немає — натисніть «+ Додати підключення» для OpenAI, ChatGPT, Ollama, Gemini чи OpenRouter.',
+    badge_active: 'Активне',
+    badge_local: 'Локально (без ключа)',
+    badge_key_ok: 'Ключ у сейфі',
+    badge_oauth_ok: 'Вхід виконано',
+    badge_key_missing: 'Ключ не задано',
+    model_unset: 'модель не вказано',
+    btn_select: 'Вибрати',
+    btn_test: 'Перевірити',
+    btn_testing: 'Перевірка…',
+    btn_edit: 'Змінити',
+    btn_delete: 'Видалити',
+    sec_style: 'Стиль перекладу нейромережі',
+    style: 'Стиль',
+    style_desc: 'Готовий пресет або власна системна інструкція',
+    prompt: 'Інструкція для моделі',
+    temperature: 'Температура',
+    temperature_desc: 'Нижче — точніше та стабільніше; вище — вільніші формулювання',
+    max_tokens: 'Ліміт відповіді (токенів)',
+    max_tokens_desc: 'Обмеження довжини відповіді моделі',
+    save_engine_hint: 'Зміни стилю зберігаються кнопкою праворуч',
+    save_engine: 'Зберегти налаштування рушія',
+    hk_title: 'Гарячі клавіші',
+    hk_lead: 'Глобальні сполучення клавіш. Розкладка не має значення — зберігаються й застосовуються миттєво.',
+    ocr_status_title: 'Вбудований офлайн OCR Windows 11',
+    ocr_status_langs: (list) => `Доступні мови розпізнавання в системі: ${list}. Нові додаються у «Параметри Windows → Час і мова → Мова та регіон».`,
+    ocr_status_none: 'Мовні пакети Windows OCR не знайдено. Встановіть мови у «Параметри Windows → Час і мова → Мова та регіон».',
+    reset_hotkeys: 'Скинути за замовчуванням',
+    recheck_hotkeys: 'Перевірити зайнятість знову',
+    hk_modal_prefix: 'Гаряча клавіша',
+    hk_modal_desc: 'Натисніть потрібне сполучення (Ctrl, Alt, Shift, Win + літера / цифра / F1–F12 / Space).',
+    hk_press: 'Натисніть клавіші…',
+    hk_wait: 'Натисніть нове сполучення на клавіатурі',
+    hk_need_mod: 'Потрібен модифікатор + клавіша',
+    hk_supported: 'Підтримуються Ctrl/Alt/Shift/Win + A–Z, 0–9, F1–F12, Space',
+    disable: 'Вимкнути',
+    cancel: 'Скасувати',
+    save: 'Зберегти',
+    cm_new: 'Нове підключення LLM',
+    cm_edit: 'Підключення',
+    cm_provider: 'Провайдер',
+    cm_label: 'Назва',
+    cm_label_ph: 'Наприклад, OpenAI або Ollama',
+    cm_url: 'Адреса API (OpenAI-сумісна)',
+    cm_key: 'Ключ API (зберігається в системному сейфі Windows, не у config.toml)',
+    cm_key_ph: 'Залиште порожнім, щоб не змінювати збережений ключ',
+    cm_key_ollama: 'Для локального Ollama ключ не обовʼязковий',
+    cm_oauth: 'Вхід за підпискою ChatGPT (OAuth через браузер)',
+    cm_oauth_btn: 'Увійти через браузер…',
+    cm_oauth_wait: 'Відкрийте браузер і підтвердіть вхід…',
+    cm_oauth_done: 'Вхід виконано',
+    cm_oauth_connected: 'Підключено',
+    cm_model: 'Модель',
+    cm_list: 'Список',
+    cm_fetching: 'Запитую список моделей…',
+    cm_found_models: (n) => `Знайдено моделей: ${n} (оберіть зі списку в полі вище)`,
+    cm_no_models: 'Провайдер не повернув список — введіть назву моделі вручну.',
+    toast_saved: 'Збережено',
+    toast_engine_saved: 'Налаштування рушія збережено',
+    toast_conn_saved: 'Підключення збережено',
+    toast_conn_deleted: 'Підключення видалено',
+    toast_autostart_on: 'Автозапуск увімкнено',
+    toast_autostart_off: 'Автозапуск вимкнено',
+    toast_hk_reset: 'Гарячі клавіші скинуто за замовчуванням',
+    toast_hk_disabled: 'Гарячу клавішу вимкнено',
+    toast_oauth_ok: 'Вхід у ChatGPT виконано',
+    test_ok: (ms, text) => `✓ Працює (${ms} мс): «${text}»`,
+    test_err: (err) => `✗ Не відповідає: ${err}`,
+    themes: {
+      'fluent': ['Системна (авто)', 'Автоматично підлаштовується під світлу або темну тему системи'],
+      'fluent-dark': ['Fluent темна', 'Строга темна панель із мʼякою тінню та синім акцентом'],
+      'fluent-light': ['Fluent світла', 'Світла панель у стилі Fluent для світлих програм'],
+      'anime': ['Fantasy', 'Фірмова темна панель із неоновим контуром і зірочкою'],
+      'plain': ['Мінімалізм', 'Лаконічна темна панель без прикрас'],
+    },
+    engines: {
+      mozhi: 'Mozhi (безкоштовно)',
+      google: 'Google Translate (безкоштовно)',
+      libretranslate: 'LibreTranslate (локальний сервер)',
+      stardict: 'StarDict (офлайн-словники)',
+      llm: 'Нейромережа (LLM)',
+    },
+    sec_offline: 'Закритий контур і офлайн-рушії',
+    lt_title: 'LibreTranslate (локальний / корпоративний сервер)',
+    lt_desc: 'Швидкий офлайн-переклад на CPU (Argos Translate) без GPU та виходу в інтернет',
+    lt_key_ph: 'Ключ (необовʼязково)',
+    lt_key_saved_ph: 'Ключ збережено (порожньо = не змінювати)',
+    sd_title: 'Офлайн-словники StarDict',
+    sd_desc: 'Файли .ifo / .idx / .dict(.dz) — сумісні з базами GoldenDict і корпоративними глосаріями (шляхи через «;»)',
+    sd_open_dir: 'Відкрити папку',
+    sd_count: (n) => n ? `Словників: ${n}` : 'Немає словників',
+    gd_title: 'GoldenDict / GoldenDict-ng',
+    gd_desc: 'Залиште порожнім для автопошуку — якщо знайдено, пункт «GoldenDict ↗» зʼявиться в меню хмарки',
+    gd_path_ph: 'Автопошук (або шлях до goldendict.exe)',
+    gd_found: 'Знайдено',
+    gd_missing: 'Не знайдено',
+    offline_save_hint: 'Застосовується одразу після збереження',
+    save_offline: 'Зберегти локальні налаштування',
+    toast_offline_saved: 'Локальні налаштування збережено',
+    styles: {
+      exact: 'Точний',
+      natural: 'Природний',
+      work: 'Робоче листування',
+      casual: 'Неформальний',
+      custom: 'Власний',
+    },
+    hk_actions: {
+      smart: ['Переклад виділення', 'Розумний переклад виділеного тексту (з автовставкою рідного)'],
+      clipboard: ['Переклад буфера обміну', 'Для терміналів, вікон без Ctrl+C і зображень у буфері'],
+      ocr: ['Переклад області екрана (OCR)', 'Виділити прямокутник на екрані та перекласти текст із картинки офлайн'],
+      pick_compose: ['Мова свого тексту', 'Швидкий вибір мови перекладу з рідної'],
+      pick_read: ['Мова чужого тексту', 'Швидкий вибір мови перекладу чужого тексту'],
+      tui: ['Відкрити налаштування', 'Викликати вікно налаштувань із будь-якої програми'],
+    },
+    hk_statuses: {
+      disabled: 'Вимкнено',
+      duplicate: 'Конфлікт усередині puptr',
+      active: 'Активна в puptr',
+      free: 'Вільна',
+      busy: 'Зайнята іншою програмою',
+      invalid: 'Некоректний формат',
+    },
+  },
+};
+
+let STATE = null;
+let pendingRpc = new Map();
+let rpcSeq = 1;
+let activeHotkey = null;
+let capturedCombo = null;
+let editingConnId = null;
+let connTestResults = {};
+let langStatusFilter = 'all'; // 'all' | 'installed' | 'available'
+
+function localizedLangName(lang) {
+  const ui = STATE ? STATE.resolved_ui_lang : 'ru';
+  if (ui === 'en') return lang.name_en || lang.name;
+  if (ui === 'uk') return lang.name_uk || lang.name;
+  return lang.name_ru || lang.name;
+}
+
+function langDropdownLabel(lang) {
+  const loc = localizedLangName(lang);
+  if (loc.toLowerCase() === (lang.name || '').toLowerCase()) {
+    return `${loc} (${lang.code})`;
+  }
+  return `${loc} · ${lang.name} (${lang.code})`;
+}
+
+function langMatchesQuery(lang, q) {
+  if (!q) return true;
+  const hay = [
+    lang.code,
+    lang.name,
+    lang.name_ru,
+    lang.name_en,
+    lang.name_uk,
+    lang.aliases,
+  ].join(' ').toLowerCase();
+  return q.split(/\s+/).every(token => !token || hay.includes(token));
+}
+
+function dict() {
+  const code = STATE ? STATE.resolved_ui_lang : 'ru';
+  return I18N[code] || I18N.ru;
+}
+
+function applyStaticI18n() {
+  const t = dict();
+  document.documentElement.lang = STATE ? STATE.resolved_ui_lang : 'ru';
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.dataset.i18n;
+    if (typeof t[key] === 'string') el.textContent = t[key];
+  });
+  document.getElementById('langFilter').placeholder = t.lang_search;
+  document.getElementById('cmLabel').placeholder = t.cm_label_ph;
+  document.getElementById('pbCopy').textContent = t.pb_copy;
+  document.getElementById('pbText').textContent = t.pb_text;
+  if (typeof LAST_UPDATE_RES !== 'undefined' && LAST_UPDATE_RES) {
+    renderUpdateModal(LAST_UPDATE_RES);
+  }
+}
+
+function rpc(method, payload = {}) {
+  return new Promise((resolve, reject) => {
+    const id = rpcSeq++;
+    pendingRpc.set(id, { resolve, reject });
+    window.ipc.postMessage(JSON.stringify({ id, method, payload }));
+  });
+}
+
+window.__puptrResolve = function(id, ok, data) {
+  const entry = pendingRpc.get(id);
+  if (!entry) return;
+  pendingRpc.delete(id);
+  if (ok) entry.resolve(data);
+  else entry.reject(new Error(data || 'Unknown error'));
+};
+
+function toast(msg, isErr = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast show' + (isErr ? ' error' : '');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+document.querySelectorAll('.nav-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('page-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+function populateSelect(el, items, value) {
+  el.innerHTML = '';
+  for (const item of items) {
+    const opt = document.createElement('option');
+    opt.value = item.value;
+    opt.textContent = item.label;
+    el.appendChild(opt);
+  }
+  el.value = value;
+}
+
+function renderAll() {
+  if (!STATE) return;
+  const t = dict();
+  applyStaticI18n();
+  document.documentElement.dataset.theme = STATE.system_light ? 'light' : 'dark';
+
+  document.getElementById('daemonDot').className = 'dot' + (STATE.desktop_running ? ' ok' : '');
+  document.getElementById('daemonText').textContent = STATE.desktop_running ? t.daemon_on : t.daemon_off;
+  if (STATE.version) {
+    const verEl = document.getElementById('appVersion');
+    if (verEl) verEl.textContent = `puptr v${STATE.version}`;
+    const metaEl = document.getElementById('donateFootMeta');
+    if (metaEl) metaEl.textContent = `puptr v${STATE.version} · GPL-3.0-only · © dcnck`;
+  }
+
+  const enabledSet = new Set(STATE.general.enabled_languages);
+  const enabledLangItems = STATE.languages
+    .filter(l => enabledSet.has(l.code))
+    .map(l => ({ value: l.code, label: langDropdownLabel(l) }));
+
+  populateSelect(document.getElementById('nativeLang'), enabledLangItems, STATE.general.native_lang);
+  populateSelect(document.getElementById('composeLang'), enabledLangItems, STATE.general.compose_lang);
+  populateSelect(document.getElementById('readLang'), enabledLangItems, STATE.general.read_lang);
+
+  populateSelect(document.getElementById('uiLang'), [
+    { value: 'auto', label: t.ui_lang_auto },
+    { value: 'ru', label: 'Русский' },
+    { value: 'en', label: 'English' },
+    { value: 'uk', label: 'Українська' },
+  ], STATE.desktop.ui_lang || 'auto');
+
+  document.getElementById('autoInsert').checked = STATE.desktop.auto_insert;
+  document.getElementById('selectionIcon').checked = !!STATE.desktop.selection_icon;
+  document.getElementById('autostart').checked = STATE.autostart;
+  document.getElementById('hintsToggle').checked = STATE.general.hints;
+  const activeLangCount = STATE.languages.filter(
+    l => l.pack_status !== 'available' && enabledSet.has(l.code)
+  ).length;
+  document.getElementById('langCount').textContent =
+    `${activeLangCount} ${t.lang_count_of} ${STATE.languages.length}`;
+
+  renderLanguages();
+  renderThemes();
+  renderPreview();
+  renderEngine();
+  renderOffline();
+  renderHotkeys();
+}
+
+function renderLanguages() {
+  const t = dict();
+  const filter = (document.getElementById('langFilter').value || '').trim().toLowerCase();
+  const enabled = new Set(STATE.general.enabled_languages);
+  const locked = new Set([STATE.general.native_lang, STATE.general.compose_lang, STATE.general.read_lang]);
+  const grid = document.getElementById('langGrid');
+  grid.innerHTML = '';
+
+  const installedCount = STATE.languages.filter(l => l.pack_status !== 'available').length;
+  const availableCount = STATE.languages.length - installedCount;
+  const totalBytes = STATE.languages.reduce((acc, l) => acc + (l.pack_bytes || 0), 0);
+
+  const pillAll = document.getElementById('pillLangAll');
+  const pillInst = document.getElementById('pillLangInstalled');
+  const pillAvail = document.getElementById('pillLangAvailable');
+  if (pillAll) pillAll.textContent = t.lang_filter_all(STATE.languages.length);
+  if (pillInst) pillInst.textContent = t.lang_filter_installed(installedCount);
+  if (pillAvail) pillAvail.textContent = t.lang_filter_available(availableCount);
+  document.querySelectorAll('#langStatusPills .lang-pill').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.langStatus === langStatusFilter);
+  });
+
+  const summaryEl = document.getElementById('langSummary');
+  if (summaryEl) {
+    summaryEl.textContent = t.lang_summary(installedCount, STATE.languages.length, Math.max(1, Math.round(totalBytes / 1024)));
+  }
+
+  let shown = 0;
+  for (const lang of STATE.languages) {
+    const ready = lang.pack_status !== 'available';
+    if (langStatusFilter === 'installed' && !ready) continue;
+    if (langStatusFilter === 'available' && ready) continue;
+    if (!langMatchesQuery(lang, filter)) continue;
+    shown++;
+
+    const isOn = ready && enabled.has(lang.code);
+    const isLocked = locked.has(lang.code);
+    const locName = localizedLangName(lang);
+    const showNative = locName.toLowerCase() !== (lang.name || '').toLowerCase();
+    const chip = document.createElement('div');
+    chip.className = 'lang-chip'
+      + (isOn ? ' on' : '')
+      + (isLocked ? ' locked' : '')
+      + (!ready ? ' available' : '');
+
+    let rightHtml = '';
+    if (lang.pack_status === 'builtin') {
+      rightHtml = `<span class="lang-tag builtin">${escapeHtml(t.lang_builtin)}</span>`;
+    } else if (lang.pack_status === 'installed') {
+      const kb = Math.max(1, Math.round((lang.pack_bytes || 0) / 1024));
+      rightHtml = `<span class="lang-tag">${kb} ${escapeHtml(t.lang_kb)}</span>`;
+      if (lang.pack_removable && !isLocked) {
+        rightHtml += `<button class="lang-btn remove" data-remove-lang="${escapeHtml(lang.code)}" title="${escapeHtml(t.lang_remove_title)}">✕</button>`;
+      }
+    } else {
+      rightHtml = `<button class="lang-btn" data-install-lang="${escapeHtml(lang.code)}">${escapeHtml(t.lang_install)}</button>`;
+    }
+
+    const subText = showNative
+      ? `${escapeHtml(lang.name)} · <span class="lang-code">${escapeHtml(lang.code)}</span>`
+      : `<span class="lang-code">${escapeHtml(lang.code)}</span>`;
+
+    chip.innerHTML = `<input type="checkbox" ${isOn ? 'checked' : ''} ${(!ready || isLocked) ? 'disabled' : ''} style="pointer-events:none;accent-color:var(--accent);flex-shrink:0;" />
+      <span class="lang-title-wrap">
+        <span class="lang-name">${escapeHtml(locName)}</span>
+        <span class="lang-sub">${subText}</span>
+      </span>
+      <span class="lang-actions">${rightHtml}</span>`;
+
+    if (ready && !isLocked) {
+      chip.addEventListener('click', (ev) => {
+        if (ev.target.closest('button')) return;
+        if (enabled.has(lang.code)) {
+          STATE.general.enabled_languages = STATE.general.enabled_languages.filter(c => c !== lang.code);
+        } else {
+          STATE.general.enabled_languages.push(lang.code);
+        }
+        saveGeneral();
+      });
+    }
+
+    const installBtn = chip.querySelector('[data-install-lang]');
+    if (installBtn) {
+      installBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        installBtn.disabled = true;
+        installBtn.textContent = t.lang_installing;
+        try {
+          await rpc('install_lang_pack', { code: lang.code });
+          toast(dict().toast_lang_installed(locName));
+          await reloadState();
+        } catch (err) {
+          toast(err.message, true);
+          await reloadState();
+        }
+      });
+    }
+
+    const removeBtn = chip.querySelector('[data-remove-lang]');
+    if (removeBtn) {
+      removeBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        removeBtn.disabled = true;
+        try {
+          await rpc('remove_lang_pack', { code: lang.code });
+          toast(dict().toast_lang_removed(locName));
+          await reloadState();
+        } catch (err) {
+          toast(err.message, true);
+          await reloadState();
+        }
+      });
+    }
+
+    grid.appendChild(chip);
+  }
+
+  if (shown === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'lang-empty';
+    empty.textContent = t.lang_empty;
+    grid.appendChild(empty);
+  }
+}
+
+const SWATCHES = {
+  'fluent': ['#202024', '#f9f9fb', '#0078d4'],
+  'fluent-dark': ['#202024', '#2e2e34', '#60cdff'],
+  'fluent-light': ['#f9f9fb', '#e6e8ec', '#0067c0'],
+  'anime': ['#100e18', '#ff60be', '#6ee6ff'],
+  'plain': ['#121216', '#2a2a32', '#e8e8ee'],
+};
+
+function renderThemes() {
+  const t = dict();
+  const grid = document.getElementById('themeGrid');
+  grid.innerHTML = '';
+  for (const item of STATE.themes) {
+    const loc = t.themes[item.id];
+    const label = loc ? loc[0] : item.label;
+    const desc = loc ? loc[1] : item.description;
+    const card = document.createElement('button');
+    card.className = 'theme-card' + (STATE.general.theme === item.id ? ' active' : '');
+    const sw = SWATCHES[item.id] || ['#222', '#444', '#60cdff'];
+    card.innerHTML = `<div class="theme-swatch">${sw.map(c => `<span class="swatch-dot" style="background:${c}"></span>`).join('')}</div>
+      <div class="row-title">${escapeHtml(label)}</div>
+      <div class="row-desc">${escapeHtml(desc)}</div>`;
+    card.addEventListener('click', () => {
+      STATE.general.theme = item.id;
+      saveGeneral();
+    });
+    grid.appendChild(card);
+  }
+}
+
+function renderPreview() {
+  const t = dict();
+  const b = document.getElementById('previewBubble');
+  const bar = document.getElementById('pbAccentBar');
+  const src = document.getElementById('pbSource');
+  const cp = document.getElementById('pbCopy');
+  const chip = document.getElementById('pbChip');
+  const hint = document.getElementById('pbHint');
+
+  let name = STATE.general.theme;
+  if (name === 'fluent') name = STATE.system_light ? 'fluent-light' : 'fluent-dark';
+  hint.style.display = STATE.general.hints ? 'block' : 'none';
+  hint.textContent = t.pb_hint(STATE.desktop.hotkey);
+
+  bar.style.display = 'none';
+  if (name === 'fluent-light') {
+    b.style.background = 'rgba(249,249,251,0.98)'; b.style.color = '#1a1a1e';
+    b.style.border = '1px solid rgba(0,0,0,0.12)'; b.style.boxShadow = '0 10px 28px rgba(0,0,0,0.14)';
+    src.style.background = 'rgba(0,0,0,0.06)'; src.style.color = '#1a1a1e';
+    cp.style.background = 'rgba(0,0,0,0.06)'; cp.style.color = '#5f6570';
+    chip.style.background = '#0067c0'; chip.style.color = '#fff';
+  } else if (name === 'anime') {
+    b.style.background = 'rgba(16,14,24,0.96)'; b.style.color = '#eeeaf8';
+    b.style.border = '2px solid #ff60be'; b.style.boxShadow = '0 0 0 2px rgba(110,230,255,0.45) inset';
+    bar.style.display = 'block'; bar.style.background = 'linear-gradient(90deg,#ff60be,#6ee6ff)';
+    src.style.background = 'rgba(238,234,248,0.12)'; src.style.color = '#eeeaf8';
+    cp.style.background = 'rgba(238,234,248,0.12)'; cp.style.color = '#ccc';
+    chip.style.background = '#ff60be'; chip.style.color = '#100e18';
+  } else if (name === 'plain') {
+    b.style.background = 'rgba(18,18,22,0.96)'; b.style.color = '#e8e8ee';
+    b.style.border = '1px solid rgba(255,255,255,0.18)'; b.style.boxShadow = 'none';
+    src.style.background = 'rgba(255,255,255,0.1)'; src.style.color = '#e8e8ee';
+    cp.style.background = 'rgba(255,255,255,0.1)'; cp.style.color = '#b0b0ba';
+    chip.style.background = 'rgba(255,255,255,0.14)'; chip.style.color = '#e8e8ee';
+  } else {
+    b.style.background = 'rgba(32,32,36,0.97)'; b.style.color = '#f3f3f6';
+    b.style.border = '1px solid rgba(255,255,255,0.13)'; b.style.boxShadow = '0 12px 30px rgba(0,0,0,0.48)';
+    src.style.background = 'rgba(255,255,255,0.09)'; src.style.color = '#f3f3f6';
+    cp.style.background = 'rgba(255,255,255,0.09)'; cp.style.color = '#a6aab2';
+    chip.style.background = '#60cdff'; chip.style.color = '#101218';
+  }
+}
+
+function renderEngine() {
+  const t = dict();
+  const engineOpts = STATE.engines.map(e => ({ value: e.id, label: t.engines[e.id] || e.label }));
+  populateSelect(document.getElementById('engineDefault'), engineOpts, STATE.engine.default);
+  populateSelect(
+    document.getElementById('engineFallback'),
+    [{ value: '', label: t.none }, ...engineOpts],
+    STATE.engine.fallback
+  );
+  populateSelect(
+    document.getElementById('llmStyle'),
+    STATE.styles.map(s => ({ value: s.id, label: t.styles[s.id] || s.label })),
+    STATE.engine.style_id
+  );
+  document.getElementById('llmPrompt').value = STATE.engine.prompt;
+  document.getElementById('llmTemp').value = STATE.engine.temperature;
+  document.getElementById('tempVal').textContent = Number(STATE.engine.temperature).toFixed(2);
+  document.getElementById('llmMaxTokens').value = STATE.engine.max_tokens;
+
+  const list = document.getElementById('connList');
+  list.innerHTML = '';
+  if (!STATE.engine.connections.length) {
+    list.innerHTML = `<div class="row"><div class="row-desc">${escapeHtml(t.no_conns)}</div></div>`;
+    return;
+  }
+  for (const c of STATE.engine.connections) {
+    const active = c.id === STATE.engine.active_llm;
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.alignItems = 'flex-start';
+    const keyBadge = c.auth === 'none'
+      ? `<span class="badge ok">${escapeHtml(t.badge_local)}</span>`
+      : c.has_secret
+        ? `<span class="badge ok">${escapeHtml(c.auth === 'oauth' ? (c.account || t.badge_oauth_ok) : t.badge_key_ok)}</span>`
+        : `<span class="badge warn">${escapeHtml(t.badge_key_missing)}</span>`;
+    const testRes = connTestResults[c.id];
+    const testHtml = testRes
+      ? `<div class="test-result ${testRes.ok ? 'ok' : 'err'}">${escapeHtml(testRes.text)}</div>`
+      : '';
+    row.innerHTML = `<div class="row-info">
+        <div class="row-title">${escapeHtml(c.label)} ${active ? `<span class="badge ok" style="margin-left:6px;">${escapeHtml(t.badge_active)}</span>` : ''}</div>
+        <div class="row-desc">${escapeHtml(c.model || t.model_unset)} · ${escapeHtml(c.provider)} · ${keyBadge}</div>
+        ${testHtml}
+      </div>
+      <div class="btn-row">
+        ${active ? '' : `<button class="btn" data-act="activate">${escapeHtml(t.btn_select)}</button>`}
+        <button class="btn" data-act="test">${escapeHtml(t.btn_test)}</button>
+        <button class="btn" data-act="edit">${escapeHtml(t.btn_edit)}</button>
+        <button class="btn danger" data-act="delete">${escapeHtml(t.btn_delete)}</button>
+      </div>`;
+    row.querySelector('[data-act="activate"]')?.addEventListener('click', async () => {
+      STATE.engine.active_llm = c.id;
+      await saveEngine();
+    });
+    row.querySelector('[data-act="test"]').addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      btn.textContent = t.btn_testing;
+      try {
+        const res = await rpc('test_connection', { id: c.id });
+        connTestResults[c.id] = { ok: true, text: t.test_ok(res.ms, res.translated) };
+      } catch (e) {
+        connTestResults[c.id] = { ok: false, text: t.test_err(e.message) };
+      } finally {
+        renderEngine();
+      }
+    });
+    row.querySelector('[data-act="edit"]').addEventListener('click', () => openConnModal(c));
+    row.querySelector('[data-act="delete"]').addEventListener('click', async () => {
+      try {
+        await rpc('delete_connection', { id: c.id });
+        delete connTestResults[c.id];
+        toast(t.toast_conn_deleted);
+        await reloadState();
+      } catch (e) { toast(e.message, true); }
+    });
+    list.appendChild(row);
+  }
+}
+
+let ltTestResult = null;
+function renderOffline() {
+  if (!STATE || !STATE.offline) return;
+  const t = dict();
+  const o = STATE.offline;
+  document.getElementById('ltUrl').value = o.libretranslate_url || 'http://127.0.0.1:5000';
+  document.getElementById('ltKey').value = '';
+  document.getElementById('ltKey').placeholder = o.libretranslate_has_key ? t.lt_key_saved_ph : t.lt_key_ph;
+  const ltRes = document.getElementById('ltTestResult');
+  ltRes.innerHTML = ltTestResult
+    ? `<div class="test-result ${ltTestResult.ok ? 'ok' : 'err'}">${escapeHtml(ltTestResult.text)}</div>`
+    : '';
+
+  document.getElementById('sdDirs').value = o.stardict_dirs || '';
+  document.getElementById('sdDirs').placeholder = o.stardict_default_dir || '';
+  const sdBadge = document.getElementById('sdBadge');
+  sdBadge.textContent = t.sd_count(o.stardict_count || 0);
+  sdBadge.className = 'badge ' + ((o.stardict_count || 0) > 0 ? 'ok' : 'muted');
+  document.getElementById('sdListHint').textContent = (o.stardict_names && o.stardict_names.length)
+    ? o.stardict_names.join(' · ')
+    : (o.stardict_default_dir || '');
+
+  document.getElementById('gdPath').value = o.goldendict_path || '';
+  document.getElementById('gdPath').placeholder = o.goldendict_detected || t.gd_path_ph;
+  const gdBadge = document.getElementById('gdBadge');
+  gdBadge.textContent = o.goldendict_detected ? t.gd_found : t.gd_missing;
+  gdBadge.className = 'badge ' + (o.goldendict_detected ? 'ok' : 'muted');
+}
+
+function renderHotkeys() {
+  const t = dict();
+  const ocrEl = document.getElementById('ocrStatusDesc');
+  if (ocrEl) {
+    const langs = STATE.ocr_languages || [];
+    ocrEl.textContent = langs.length > 0 ? t.ocr_status_langs(langs.join(', ')) : t.ocr_status_none;
+  }
+  const list = document.getElementById('hotkeyList');
+  list.innerHTML = '';
+  for (const hk of STATE.hotkeys) {
+    const loc = t.hk_actions[hk.id];
+    const label = loc ? loc[0] : hk.label;
+    const desc = loc ? loc[1] : hk.description;
+    const statusText = t.hk_statuses[hk.status_code] || hk.status;
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `<div class="row-info">
+        <div class="row-title">${escapeHtml(label)}</div>
+        <div class="row-desc">${escapeHtml(desc)}</div>
+      </div>
+      <div class="btn-row">
+        <span class="badge ${hk.status_kind}">${escapeHtml(statusText)}</span>
+        <kbd>${escapeHtml(hk.combo || '—')}</kbd>
+        <button class="btn">${escapeHtml(t.btn_edit)}</button>
+      </div>`;
+    row.querySelector('button').addEventListener('click', () => openHotkeyModal(hk, label));
+    list.appendChild(row);
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+async function saveGeneral() {
+  try {
+    await rpc('save_general', {
+      native_lang: document.getElementById('nativeLang').value || STATE.general.native_lang,
+      compose_lang: document.getElementById('composeLang').value || STATE.general.compose_lang,
+      read_lang: document.getElementById('readLang').value || STATE.general.read_lang,
+      theme: STATE.general.theme,
+      hints: document.getElementById('hintsToggle').checked,
+      enabled_languages: STATE.general.enabled_languages,
+      auto_insert: document.getElementById('autoInsert').checked,
+      selection_icon: document.getElementById('selectionIcon').checked,
+      ui_lang: document.getElementById('uiLang').value || 'auto',
+    });
+    await reloadState();
+    toast(dict().toast_saved);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function saveEngine() {
+  try {
+    await rpc('save_engine', {
+      default: document.getElementById('engineDefault').value,
+      fallback: document.getElementById('engineFallback').value,
+      active_llm: STATE.engine.active_llm,
+      prompt: document.getElementById('llmPrompt').value,
+      temperature: parseFloat(document.getElementById('llmTemp').value),
+      max_tokens: parseInt(document.getElementById('llmMaxTokens').value, 10) || 1024,
+    });
+    await reloadState();
+    toast(dict().toast_engine_saved);
+  } catch (e) { toast(e.message, true); }
+}
+
+['nativeLang', 'composeLang', 'readLang', 'uiLang', 'autoInsert', 'selectionIcon', 'hintsToggle'].forEach(id => {
+  document.getElementById(id).addEventListener('change', saveGeneral);
+});
+document.getElementById('autostart').addEventListener('change', async (e) => {
+  try {
+    await rpc('set_autostart', { enabled: e.target.checked });
+    toast(e.target.checked ? dict().toast_autostart_on : dict().toast_autostart_off);
+    await reloadState();
+  } catch (err) {
+    toast(err.message, true);
+    await reloadState();
+  }
+});
+document.getElementById('langFilter').addEventListener('input', renderLanguages);
+document.querySelectorAll('#langStatusPills .lang-pill').forEach(btn => {
+  btn.addEventListener('click', () => {
+    langStatusFilter = btn.dataset.langStatus || 'all';
+    renderLanguages();
+  });
+});
+document.getElementById('openLangpacksBtn').addEventListener('click', () =>
+  rpc('open_langpacks_folder').catch(e => toast(e.message, true))
+);
+document.getElementById('installPopularLangsBtn').addEventListener('click', async (ev) => {
+  const btn = ev.currentTarget;
+  btn.disabled = true;
+  const orig = btn.textContent;
+  btn.textContent = dict().lang_installing;
+  try {
+    const res = await rpc('install_popular_lang_packs');
+    toast(dict().toast_lang_popular_done(res.installed || 0));
+    await reloadState();
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+});
+document.getElementById('openConfigBtn').addEventListener('click', () => rpc('open_config').catch(e => toast(e.message, true)));
+
+let LAST_UPDATE_RES = null;
+const updateModal = document.getElementById('updateModal');
+
+function renderUpdateModal(res, errMsg = null) {
+  const t = dict();
+  const verLine = document.getElementById('updVersionLine');
+  const badge = document.getElementById('updStatusBadge');
+  const detail = document.getElementById('updStatusDetail');
+  const notes = document.getElementById('updNotes');
+  const installBtn = document.getElementById('updInstallBtn');
+  const openBtn = document.getElementById('openUpdateBtn');
+  const curVer = (STATE && STATE.version) ? STATE.version : '';
+
+  if (errMsg) {
+    verLine.textContent = curVer ? `puptr v${curVer}` : 'puptr';
+    badge.className = 'badge error';
+    badge.textContent = t.upd_err_badge;
+    detail.textContent = errMsg;
+    notes.style.display = 'none';
+    installBtn.style.display = 'none';
+    return;
+  }
+  if (!res || !res.info) {
+    verLine.textContent = curVer ? `puptr v${curVer}` : 'puptr';
+    badge.className = 'badge muted';
+    badge.textContent = t.upd_checking;
+    detail.textContent = '';
+    notes.style.display = 'none';
+    installBtn.style.display = 'none';
+    return;
+  }
+
+  const info = res.info;
+  if (info.has_update) {
+    verLine.textContent = `v${info.current_version} → v${info.latest_version}`;
+    badge.className = 'badge ok';
+    badge.textContent = t.upd_available(info.latest_version);
+    detail.textContent = res.can_auto_update ? t.upd_available_desc : t.upd_manual_desc;
+    installBtn.style.display = res.can_auto_update ? 'inline-flex' : 'none';
+    openBtn.textContent = t.update_available_btn(info.latest_version);
+    openBtn.classList.add('update-ready');
+    openBtn.style.color = '';
+  } else if (info.no_releases_yet) {
+    verLine.textContent = `puptr v${info.current_version}`;
+    badge.className = 'badge muted';
+    badge.textContent = t.upd_no_releases;
+    detail.textContent = t.upd_no_releases_desc;
+    installBtn.style.display = 'none';
+    openBtn.textContent = t.check_updates;
+    openBtn.classList.remove('update-ready');
+    openBtn.style.color = 'var(--muted)';
+  } else {
+    verLine.textContent = `puptr v${info.current_version}`;
+    badge.className = 'badge ok';
+    badge.textContent = t.upd_up_to_date;
+    detail.textContent = t.upd_up_to_date_desc;
+    installBtn.style.display = 'none';
+    openBtn.textContent = t.check_updates;
+    openBtn.classList.remove('update-ready');
+    openBtn.style.color = 'var(--muted)';
+  }
+
+  if (info.notes) {
+    notes.textContent = info.notes;
+    notes.style.display = 'block';
+  } else {
+    notes.style.display = 'none';
+  }
+}
+
+async function runUpdateCheck({ silent = false } = {}) {
+  const recheckBtn = document.getElementById('updRecheckBtn');
+  if (!silent) {
+    recheckBtn.disabled = true;
+    renderUpdateModal(null);
+  }
+  try {
+    const res = await rpc('check_update');
+    LAST_UPDATE_RES = res;
+    renderUpdateModal(res);
+  } catch (e) {
+    if (!silent) renderUpdateModal(null, e.message);
+  } finally {
+    recheckBtn.disabled = false;
+  }
+}
+
+document.getElementById('openUpdateBtn').addEventListener('click', () => {
+  updateModal.classList.add('open');
+  if (LAST_UPDATE_RES) {
+    renderUpdateModal(LAST_UPDATE_RES);
+  } else {
+    runUpdateCheck({ silent: false });
+  }
+});
+document.getElementById('updRecheckBtn').addEventListener('click', () => runUpdateCheck({ silent: false }));
+document.getElementById('updCloseBtn').addEventListener('click', () => updateModal.classList.remove('open'));
+updateModal.addEventListener('click', (ev) => {
+  if (ev.target === updateModal) updateModal.classList.remove('open');
+});
+document.getElementById('updGithubBtn').addEventListener('click', () => {
+  const url = (LAST_UPDATE_RES && LAST_UPDATE_RES.info && LAST_UPDATE_RES.info.release_url)
+    ? LAST_UPDATE_RES.info.release_url
+    : 'https://github.com/dcnck/puptr/releases';
+  rpc('open_url', { url }).catch(e => toast(e.message, true));
+});
+document.getElementById('updInstallBtn').addEventListener('click', async () => {
+  const t = dict();
+  const btn = document.getElementById('updInstallBtn');
+  const recheckBtn = document.getElementById('updRecheckBtn');
+  const detail = document.getElementById('updStatusDetail');
+  btn.disabled = true;
+  recheckBtn.disabled = true;
+  btn.textContent = t.upd_installing;
+  detail.textContent = t.upd_installing;
+  try {
+    await rpc('apply_update');
+    detail.textContent = t.upd_restarting;
+    toast(t.upd_restarting);
+  } catch (e) {
+    detail.textContent = e.message;
+    toast(e.message, true);
+    btn.disabled = false;
+    recheckBtn.disabled = false;
+    btn.textContent = t.upd_install_now;
+  }
+});
+
+const donateModal = document.getElementById('donateModal');
+document.getElementById('openDonateBtn').addEventListener('click', () => {
+  donateModal.classList.add('open');
+});
+document.getElementById('donateCloseBtn').addEventListener('click', () => {
+  donateModal.classList.remove('open');
+});
+donateModal.addEventListener('click', (ev) => {
+  if (ev.target === donateModal) donateModal.classList.remove('open');
+});
+window.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && donateModal.classList.contains('open')) {
+    donateModal.classList.remove('open');
+  }
+  if (ev.key === 'Escape' && updateModal.classList.contains('open')) {
+    updateModal.classList.remove('open');
+  }
+});
+document.querySelectorAll('#donateModal .wallet-item').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    const addr = btn.dataset.wallet;
+    const label = btn.dataset.walletLabel || '';
+    try {
+      await rpc('copy_text', { text: addr });
+    } catch (_) {
+      try { await navigator.clipboard.writeText(addr); } catch (__) {}
+    }
+    const badge = btn.querySelector('.wallet-copy');
+    const t = dict();
+    btn.classList.add('copied');
+    if (badge) badge.textContent = t.wallet_copied;
+    toast(t.toast_wallet_copied(label));
+    setTimeout(() => {
+      btn.classList.remove('copied');
+      if (badge) badge.textContent = dict().wallet_copy;
+    }, 1800);
+  });
+});
+document.getElementById('llmStyle').addEventListener('change', (e) => {
+  const st = STATE.styles.find(s => s.id === e.target.value);
+  if (st && st.prompt) document.getElementById('llmPrompt').value = st.prompt;
+});
+document.getElementById('llmTemp').addEventListener('input', (e) => {
+  document.getElementById('tempVal').textContent = Number(e.target.value).toFixed(2);
+});
+document.getElementById('saveEngineBtn').addEventListener('click', saveEngine);
+document.getElementById('saveOfflineBtn').addEventListener('click', async () => {
+  try {
+    await rpc('save_offline', {
+      libretranslate_url: document.getElementById('ltUrl').value.trim(),
+      libretranslate_api_key: document.getElementById('ltKey').value.trim() || null,
+      stardict_dirs: document.getElementById('sdDirs').value.trim(),
+      goldendict_path: document.getElementById('gdPath').value.trim(),
+    });
+    toast(dict().toast_offline_saved);
+    await reloadState();
+  } catch (e) { toast(e.message, true); }
+});
+document.getElementById('testLtBtn').addEventListener('click', async (ev) => {
+  const t = dict();
+  const btn = ev.currentTarget;
+  btn.disabled = true;
+  btn.textContent = t.btn_testing;
+  try {
+    const res = await rpc('test_libretranslate', { url: document.getElementById('ltUrl').value.trim() });
+    ltTestResult = { ok: true, text: t.test_ok(res.ms, res.translated) };
+  } catch (e) {
+    ltTestResult = { ok: false, text: t.test_err(e.message) };
+  } finally {
+    btn.disabled = false;
+    btn.textContent = t.btn_test;
+    renderOffline();
+  }
+});
+document.getElementById('openDictsBtn').addEventListener('click', () => {
+  rpc('open_dicts_folder').catch(e => toast(e.message, true));
+});
+document.getElementById('engineDefault').addEventListener('change', saveEngine);
+document.getElementById('engineFallback').addEventListener('change', saveEngine);
+document.getElementById('refreshHotkeysBtn').addEventListener('click', reloadState);
+document.getElementById('resetHotkeysBtn').addEventListener('click', async () => {
+  try {
+    await rpc('reset_hotkeys');
+    toast(dict().toast_hk_reset);
+    await reloadState();
+  } catch (e) { toast(e.message, true); }
+});
+
+function openHotkeyModal(hk, displayLabel) {
+  const t = dict();
+  activeHotkey = hk;
+  capturedCombo = null;
+  document.getElementById('hkModalTitle').textContent = `${t.hk_modal_prefix}: ${displayLabel}`;
+  document.getElementById('hkCaptureText').textContent = hk.combo || t.hk_press;
+  document.getElementById('hkProbeStatus').textContent = t.hk_wait;
+  document.getElementById('hkSaveBtn').disabled = true;
+  document.getElementById('hkClearBtn').style.display = hk.required ? 'none' : 'inline-block';
+  document.getElementById('hotkeyModal').classList.add('open');
+}
+function closeHotkeyModal() {
+  activeHotkey = null;
+  document.getElementById('hotkeyModal').classList.remove('open');
+}
+document.getElementById('hkCancelBtn').addEventListener('click', closeHotkeyModal);
+document.getElementById('hkClearBtn').addEventListener('click', async () => {
+  if (!activeHotkey) return;
+  try {
+    await rpc('save_hotkey', { id: activeHotkey.id, combo: '' });
+    toast(dict().toast_hk_disabled);
+    closeHotkeyModal();
+    await reloadState();
+  } catch (e) { toast(e.message, true); }
+});
+document.getElementById('hkSaveBtn').addEventListener('click', async () => {
+  if (!activeHotkey || !capturedCombo) return;
+  try {
+    await rpc('save_hotkey', { id: activeHotkey.id, combo: capturedCombo });
+    toast(`${dict().toast_saved}: ${capturedCombo}`);
+    closeHotkeyModal();
+    await reloadState();
+  } catch (e) { toast(e.message, true); }
+});
+
+function keyFromCode(code) {
+  if (/^Key([A-Z])$/.test(code)) return code.slice(3);
+  if (/^Digit([0-9])$/.test(code)) return code.slice(5);
+  if (/^F([1-9]|1[0-2])$/.test(code)) return code;
+  if (code === 'Space') return 'Space';
+  return null;
+}
+
+window.addEventListener('keydown', async (e) => {
+  if (!activeHotkey) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.code === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+    closeHotkeyModal();
+    return;
+  }
+  if (['ControlLeft','ControlRight','AltLeft','AltRight','ShiftLeft','ShiftRight','MetaLeft','MetaRight'].includes(e.code)) {
+    return;
+  }
+  const t = dict();
+  const key = keyFromCode(e.code);
+  const parts = [];
+  if (e.metaKey) parts.push('Win');
+  if (e.ctrlKey) parts.push('Ctrl');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey) parts.push('Shift');
+  if (!key || !parts.length) {
+    document.getElementById('hkCaptureText').textContent = t.hk_need_mod;
+    document.getElementById('hkProbeStatus').textContent = t.hk_supported;
+    document.getElementById('hkSaveBtn').disabled = true;
+    return;
+  }
+  parts.push(key);
+  const combo = parts.join('+');
+  document.getElementById('hkCaptureText').textContent = combo;
+  try {
+    const probe = await rpc('probe_hotkey', { id: activeHotkey.id, combo });
+    capturedCombo = probe.valid ? probe.formatted : null;
+    document.getElementById('hkProbeStatus').innerHTML = `<span class="badge ${probe.kind}">${escapeHtml(probe.status)}</span>`;
+    document.getElementById('hkSaveBtn').disabled = !probe.valid;
+  } catch (err) {
+    capturedCombo = null;
+    document.getElementById('hkProbeStatus').textContent = err.message;
+    document.getElementById('hkSaveBtn').disabled = true;
+  }
+}, true);
+
+function openConnModal(conn = null) {
+  const t = dict();
+  editingConnId = conn ? conn.id : null;
+  document.getElementById('connModalTitle').textContent = conn ? `${t.cm_edit}: ${conn.label}` : t.cm_new;
+  const provSel = document.getElementById('cmProvider');
+  populateSelect(provSel, STATE.providers.map(p => ({ value: p.id, label: p.label })), conn ? conn.provider : 'openai');
+  if (conn) {
+    document.getElementById('cmLabel').value = conn.label;
+    document.getElementById('cmUrl').value = conn.base_url;
+    document.getElementById('cmModel').value = conn.model;
+    document.getElementById('cmKey').value = '';
+    document.getElementById('cmOAuthStatus').textContent = conn.account ? `${t.cm_oauth_connected}: ${conn.account}` : '';
+  } else {
+    applyProviderPreset('openai');
+  }
+  syncConnFields();
+  document.getElementById('cmModelsHint').textContent = '';
+  document.getElementById('connModal').classList.add('open');
+}
+function applyProviderPreset(id) {
+  const p = STATE.providers.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById('cmLabel').value = p.label.split('—')[0].trim();
+  document.getElementById('cmUrl').value = p.base_url;
+  document.getElementById('cmModel').value = p.default_model;
+  document.getElementById('cmKey').value = '';
+  document.getElementById('cmOAuthStatus').textContent = '';
+}
+function isLocalProvider(pid) {
+  return ['ollama', 'lmstudio', 'llamacpp', 'vllm'].includes(pid);
+}
+function syncConnFields() {
+  const t = dict();
+  const pid = document.getElementById('cmProvider').value;
+  const isChatGpt = pid === 'chatgpt';
+  const isLocal = isLocalProvider(pid);
+  document.getElementById('cmOAuthWrap').style.display = isChatGpt ? 'block' : 'none';
+  document.getElementById('cmKeyWrap').style.display = isChatGpt ? 'none' : 'block';
+  document.getElementById('cmUrlWrap').style.display = isChatGpt ? 'none' : 'block';
+  document.getElementById('cmKey').placeholder = isLocal ? t.cm_key_ollama : t.cm_key_ph;
+}
+document.getElementById('addConnBtn').addEventListener('click', () => openConnModal(null));
+document.getElementById('cmProvider').addEventListener('change', (e) => {
+  if (!editingConnId) {
+    applyProviderPreset(e.target.value);
+  } else {
+    const p = STATE.providers.find(x => x.id === e.target.value);
+    const urlEl = document.getElementById('cmUrl');
+    const curUrl = urlEl.value.trim();
+    const isKnownPresetUrl = !curUrl || STATE.providers.some(x => x.base_url === curUrl);
+    if (p && p.base_url && isKnownPresetUrl) urlEl.value = p.base_url;
+  }
+  syncConnFields();
+});
+document.getElementById('cmCancelBtn').addEventListener('click', () => {
+  document.getElementById('connModal').classList.remove('open');
+});
+document.getElementById('cmSaveBtn').addEventListener('click', async () => {
+  const pid = document.getElementById('cmProvider').value;
+  const preset = STATE.providers.find(x => x.id === pid);
+  const existing = editingConnId ? STATE.engine.connections.find(c => c.id === editingConnId) : null;
+  const keyVal = document.getElementById('cmKey').value.trim();
+  const isLocal = isLocalProvider(pid);
+  const isChatGpt = pid === 'chatgpt';
+  const auth = isChatGpt ? 'oauth' : (isLocal && !keyVal && !(existing && existing.has_secret) ? 'none' : 'api_key');
+  try {
+    await rpc('upsert_connection', {
+      id: editingConnId,
+      label: document.getElementById('cmLabel').value.trim(),
+      provider: pid,
+      base_url: document.getElementById('cmUrl').value.trim() || (preset ? preset.base_url : ''),
+      wire: preset ? preset.wire : 'chat',
+      model: document.getElementById('cmModel').value.trim(),
+      auth,
+      api_key_env: existing ? existing.api_key_env : (preset ? preset.api_key_env : ''),
+      api_key: keyVal || null,
+    });
+    document.getElementById('connModal').classList.remove('open');
+    toast(dict().toast_conn_saved);
+    await reloadState();
+  } catch (e) { toast(e.message, true); }
+});
+document.getElementById('cmFetchModelsBtn').addEventListener('click', async () => {
+  const t = dict();
+  const btn = document.getElementById('cmFetchModelsBtn');
+  const hint = document.getElementById('cmModelsHint');
+  btn.disabled = true;
+  hint.textContent = t.cm_fetching;
+  try {
+    const pid = document.getElementById('cmProvider').value;
+    const existing = editingConnId ? STATE.engine.connections.find(c => c.id === editingConnId) : null;
+    const preset = STATE.providers.find(x => x.id === pid);
+    const models = await rpc('fetch_models', {
+      provider: pid,
+      base_url: document.getElementById('cmUrl').value.trim() || (preset ? preset.base_url : ''),
+      api_key_env: existing ? existing.api_key_env : (preset ? preset.api_key_env : ''),
+      api_key: document.getElementById('cmKey').value.trim() || null,
+      auth: pid === 'chatgpt' ? 'oauth' : 'api_key',
+    });
+    const dl = document.getElementById('cmModelOptions');
+    dl.innerHTML = '';
+    for (const m of models) {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      dl.appendChild(opt);
+    }
+    hint.textContent = models.length ? t.cm_found_models(models.length) : t.cm_no_models;
+  } catch (e) {
+    hint.textContent = e.message;
+  } finally { btn.disabled = false; }
+});
+document.getElementById('cmOAuthBtn').addEventListener('click', async () => {
+  const t = dict();
+  const btn = document.getElementById('cmOAuthBtn');
+  const st = document.getElementById('cmOAuthStatus');
+  btn.disabled = true;
+  st.textContent = t.cm_oauth_wait;
+  try {
+    const res = await rpc('chatgpt_login', { id: editingConnId });
+    editingConnId = res.id;
+    st.textContent = `${t.cm_oauth_done}: ${res.email || 'OK'}`;
+    toast(t.toast_oauth_ok);
+    await reloadState();
+  } catch (e) {
+    st.textContent = e.message;
+    toast(e.message, true);
+  } finally { btn.disabled = false; }
+});
+
+async function reloadState() {
+  STATE = await rpc('load_state');
+  renderAll();
+}
+
+reloadState()
+  .then(() => {
+    // Показываем окно только после того, как DOM и стили отрисовались (без белой вспышки).
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        rpc('ui_ready').catch(() => {});
+      });
+    });
+    // Тихо проверяем наличие новой версии в фоне (если нет сети — просто молчим).
+    runUpdateCheck({ silent: true });
+  })
+  .catch(e => {
+    rpc('ui_ready').catch(() => {});
+    toast(e.message, true);
+  });
+</script>
+</body>
+</html>

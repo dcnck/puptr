@@ -1,0 +1,19 @@
+[package]
+name = "puptr-tui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+ratatui = { workspace = true }
+crossterm = { workspace = true }
+puptr-core = { path = "../core", default-features = false, features = ["network"] }
+puptr-platform = { path = "../platform" }
+# Фоновый запрос каталога моделей: сеть не должна блокировать отрисовку.
+tokio = { workspace = true, features = ["rt", "time", "net"] }
+
+[[bin]]
+name = "puptr-tui"
+path = "src/main.rs"

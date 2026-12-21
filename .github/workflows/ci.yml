@@ -1,0 +1,142 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Системные зависимости
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config python3 lua5.4 \
+            libwayland-dev libwayland-bin wayland-protocols \
+            libxkbcommon-dev libfontconfig1-dev libfreetype-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Форматирование
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Тесты
+        run: cargo test --workspace --locked
+
+      - name: Сборка для smoke
+        run: cargo build --workspace --locked
+
+      - name: Smoke — вставка
+        run: python3 scripts/smoke/insertion.py
+
+      - name: Smoke — форматирование
+        env:
+          PUPUTR_BIN: target/debug/puptr
+        run: python3 scripts/smoke/formatting.py
+
+      - name: Smoke — хоткеи в TUI
+        env:
+          PUPUTR_TUI: target/debug/puptr-tui
+        run: python3 scripts/smoke/tui_hotkeys.py
+
+      - name: Smoke — миграция конфига
+        env:
+          PUPUTR_TUI: target/debug/puptr-tui
+        run: python3 scripts/smoke/config_migration.py
+
+      - name: Smoke — каталог моделей
+        env:
+          PUPUTR_TUI: target/debug/puptr-tui
+        run: python3 scripts/smoke/llm_models.py
+
+      - name: Smoke — мастер подключения
+        env:
+          PUPUTR_TUI: target/debug/puptr-tui
+        run: python3 scripts/smoke/llm_wizard.py
+
+      - name: Аудит — контракты демона
+        env:
+          PUPUTR_DAEMON: target/debug/puptr-daemon
+        run: python3 scripts/audit/daemon_contracts.py
+
+      - name: Аудит — публичный API ядра
+        run: python3 scripts/audit/core_contracts.py
+
+      - name: Аудит — безопасная вставка и определение языка
+        run: python3 scripts/audit/interaction_contracts.py
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Форматирование
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: |
+          cargo clippy -p puptr -p puptr-platform -p puptr-core -p puptr-tui -p puptr-gui --all-targets --locked -- -D warnings
+          cargo clippy -p puptr-platform --features win-launcher --bin puptrw --locked -- -D warnings
+          cargo clippy -p puptr-popup --lib --locked -- -D warnings
+
+      - name: Тесты
+        run: |
+          cargo test -p puptr -p puptr-platform -p puptr-core -p puptr-tui -p puptr-gui --locked
+          cargo test -p puptr-popup --lib --locked
+
+      - name: Сборка для smoke и GUI/TUI
+        run: |
+          cargo build -p puptr -p puptr-gui -p puptr-tui --locked
+          cargo build -p puptr-platform --features win-launcher --bin puptrw --locked
+
+      - name: Smoke — форматирование и TUI --dump
+        shell: pwsh
+        run: |
+          python scripts/smoke/formatting.py --bin target/debug/puptr.exe
+          .\target\debug\puptr-tui.exe --dump | Out-Null
+
+      - name: Сборка установщика Windows (Inno Setup) и проверка WinGet
+        shell: pwsh
+        run: |
+          .\scripts\build-release.ps1
+          $setup = Get-ChildItem dist\puptr-*-windows-x64-setup.exe -ErrorAction SilentlyContinue
+          if (-not $setup) { throw "Не собран установщик Inno Setup (ISCC.exe)" }
+          $manifestDir = Get-ChildItem dist\winget\dcnck.puptr -Directory | Select-Object -First 1
+          if (-not $manifestDir) { throw "Не сгенерированы манифесты WinGet" }
+          if (Get-Command winget -ErrorAction SilentlyContinue) {
+            winget validate --manifest $manifestDir.FullName
+          }
+
+      - name: Загрузить тестовый установщик и портативный архив
+        uses: actions/upload-artifact@v4
+        with:
+          name: puptr-windows-installer
+          retention-days: 7
+          path: |
+            dist/puptr-*-setup.exe
+            dist/puptr-*-portable.zip
+            dist/SHA256SUMS.txt
+            dist/winget/**

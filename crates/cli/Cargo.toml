@@ -1,0 +1,33 @@
+[package]
+name = "puptr"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+clap = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+anyhow = { workspace = true }
+puptr-core = { path = "../core", default-features = false, features = ["network"] }
+
+[target.'cfg(unix)'.dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+puptr-core = { path = "../core", default-features = false, features = ["ipc"] }
+puptr-platform = { path = "../platform" }
+
+[target.'cfg(not(unix))'.dependencies]
+puptr-core = { path = "../core", default-features = false, features = ["detect"] }
+
+[target.'cfg(windows)'.dependencies]
+puptr-platform = { path = "../platform" }
+puptr-popup = { path = "../popup" }
+
+[dev-dependencies]
+# Контрактные тесты CLI проверяют и детектор языка, не таща модели в бинарник.
+puptr-core = { path = "../core", features = ["detect"] }
+
+[[bin]]
+name = "puptr"
+path = "src/main.rs"
