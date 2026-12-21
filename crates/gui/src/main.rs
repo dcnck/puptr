@@ -155,13 +155,7 @@ mod win_app {
     }
 
     fn open_browser(url: &str) -> std::result::Result<(), String> {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(|_| ())
-            .map_err(|err| err.to_string())
+        puptr_platform::windows::open_url_in_browser(url).map_err(|err| err.to_string())
     }
 
     fn dispatch_rpc(msg: RpcMessage, proxy: EventLoopProxy<UserEvent>) {
@@ -272,7 +266,7 @@ mod win_app {
                     .get("url")
                     .and_then(Value::as_str)
                     .context("отсутствует URL")?;
-                if !url.starts_with("https://github.com/dcnck/puptr") {
+                if !puptr_core::update::is_trusted_repo_page_url(url) {
                     anyhow::bail!("разрешены только ссылки на репозиторий dcnck/puptr");
                 }
                 open_browser(url).map_err(anyhow::Error::msg)?;

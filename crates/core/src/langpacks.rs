@@ -14,7 +14,6 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use crate::config;
-#[cfg(feature = "network")]
 use crate::lang::is_supported_language;
 
 /// Магический заголовок формата языкового пакета `puptr`.
@@ -23,6 +22,10 @@ pub const MAGIC: &[u8; 8] = b"PUPTRLP1";
 /// Максимальный допустимый размер одного сжатого пакета (защита от мусора).
 #[cfg(any(feature = "detect", feature = "network"))]
 const MAX_PACK_BYTES: usize = 2 * 1024 * 1024;
+
+/// Максимальный допустимый размер распакованного пакета (защита от gzip-бомбы).
+#[cfg(any(feature = "detect", feature = "network"))]
+const MAX_UNCOMPRESSED_PACK_BYTES: usize = 4 * 1024 * 1024;
 
 /// Языки, встроенные в бинарник по умолчанию (~180 КБ суммарно).
 ///
@@ -134,6 +137,9 @@ fn allow_repo_autoload() -> bool {
 /// Найти локальный файл пакета для рабочего статуса и загрузки.
 fn find_installed_file(code: &str) -> Option<(PathBuf, bool)> {
     let lower = code.to_lowercase();
+    if !is_supported_language(&lower) {
+        return None;
+    }
     let file_name = format!("{lower}.lp");
 
     if let Some(env_dir) = std::env::var_os("PUPTR_LANGPACKS_DIR") {
@@ -205,11 +211,15 @@ pub fn parse_pack(compressed: &[u8]) -> Result<LangPack, String> {
     if compressed.len() > MAX_PACK_BYTES {
         return Err("файл языкового пакета превышает допустимый размер".into());
     }
-    let mut decoder = GzDecoder::new(compressed);
+    let decoder = GzDecoder::new(compressed);
     let mut raw = Vec::new();
     decoder
+        .take((MAX_UNCOMPRESSED_PACK_BYTES + 1) as u64)
         .read_to_end(&mut raw)
         .map_err(|e| format!("не удалось распаковать языковой пакет: {e}"))?;
+    if raw.len() > MAX_UNCOMPRESSED_PACK_BYTES {
+        return Err("распакованный языковой пакет превышает допустимый размер".into());
+    }
 
     if raw.len() < 13 || &raw[..8] != MAGIC {
         return Err("неверный заголовок языкового пакета".into());
@@ -281,6 +291,9 @@ pub fn load_pack(code: &str) -> Option<LangPack> {
 /// Удалить пользовательский языковой пакет. Встроенные пакеты не удаляются.
 pub fn remove_pack(code: &str) -> Result<(), String> {
     let lower = code.to_lowercase();
+    if !is_supported_language(&lower) {
+        return Err(format!("неподдерживаемый код языка: {lower}"));
+    }
     if is_builtin(&lower) {
         return Err(format!("язык {lower} встроен в программу и не удаляется"));
     }
@@ -301,12 +314,9 @@ fn download_urls(code: &str) -> Vec<String> {
             return vec![format!("{base}/{lower}.lp")];
         }
     }
-    vec![
-        format!(
-            "https://raw.githubusercontent.com/dcnck/puptr/port/windows-11/assets/langpacks/{lower}.lp"
-        ),
-        format!("https://raw.githubusercontent.com/dcnck/puptr/master/assets/langpacks/{lower}.lp"),
-    ]
+    vec![format!(
+        "https://raw.githubusercontent.com/dcnck/puptr/master/assets/langpacks/{lower}.lp"
+    )]
 }
 
 /// Установить языковой пакет в `<config_dir>/langpacks/<code>.lp`.
@@ -436,5 +446,24 @@ mod tests {
         std::io::Write::write_all(&mut gz, b"BADMAGIC1234567890").unwrap();
         let bad = gz.finish().unwrap();
         assert!(parse_pack(&bad).is_err());
+    }
+
+    #[test]
+    fn remove_pack_rejects_path_traversal_and_unknown_codes() {
+        for bad in ["../config", "..\\evil", "en/../../x", "zz", ""] {
+            assert!(remove_pack(bad).is_err(), "ожидался отказ для {bad:?}");
+        }
+    }
+
+    #[cfg(any(feature = "detect", feature = "network"))]
+    #[test]
+    fn parse_pack_rejects_gzip_decompression_bomb() {
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        // 5 МБ нулей сжимаются в ~5 КБ, но должны быть остановлены лимитом распаковки.
+        let zeros = vec![0u8; 5 * 1024 * 1024];
+        std::io::Write::write_all(&mut gz, &zeros).unwrap();
+        let bomb = gz.finish().unwrap();
+        assert!(bomb.len() < MAX_PACK_BYTES);
+        assert!(parse_pack(&bomb).is_err());
     }
 }

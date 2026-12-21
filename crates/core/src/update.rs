@@ -24,6 +24,41 @@ pub const RELEASES_PAGE_URL: &str = "https://github.com/dcnck/puptr/releases";
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
+const MAX_CHECKSUMS_BYTES: usize = 64 * 1024;
+const MAX_UPDATE_ASSET_BYTES: usize = 100 * 1024 * 1024;
+
+/// Проверить, что URL указывает строго по HTTPS на доверенный хост GitHub (без userinfo).
+pub fn is_trusted_github_https_url(raw: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw.trim()) else {
+        return false;
+    };
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let host = host.to_ascii_lowercase();
+    host == "github.com" || host == "api.github.com" || host.ends_with(".githubusercontent.com")
+}
+
+/// Проверить, что ссылка ведёт строго на страницу репозитория `dcnck/puptr` на GitHub.
+pub fn is_trusted_repo_page_url(raw: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw.trim()) else {
+        return false;
+    };
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    if !parsed
+        .host_str()
+        .is_some_and(|h| h.eq_ignore_ascii_case("github.com"))
+    {
+        return false;
+    }
+    let path = parsed.path();
+    path == "/dcnck/puptr" || path.starts_with("/dcnck/puptr/")
+}
 
 /// Разобранная версия в формате SemVer 2.0.0 (`major.minor.patch[-prerelease]`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -349,22 +384,25 @@ pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> bool {
 
 /// Скачать файл обновления и обязательно сверить его SHA-256 с `SHA256SUMS.txt`.
 pub async fn download_verified(
-    client: &reqwest::Client,
+    _client: &reqwest::Client,
     asset: &ReleaseAsset,
     checksums: &ReleaseAsset,
     dest: &Path,
 ) -> std::result::Result<(), String> {
-    // Разрешаем только HTTPS, чтобы исключить подмену трафика при автообновлении.
-    if !asset.url.starts_with("https://") || !checksums.url.starts_with("https://") {
-        return Err("ссылка обновления должна использовать HTTPS".into());
+    // Разрешаем только HTTPS с доверенных хостов GitHub и запрещаем понижение до HTTP при редиректе.
+    if !is_trusted_github_https_url(&asset.url) || !is_trusted_github_https_url(&checksums.url) {
+        return Err("ссылка обновления должна указывать на доверенный HTTPS-адрес GitHub".into());
     }
 
-    let sums_resp = client
+    let strict_client = reqwest::Client::builder()
+        .https_only(true)
+        .timeout(DOWNLOAD_TIMEOUT)
+        .user_agent(format!("puptr/{CURRENT_VERSION}"))
+        .build()
+        .map_err(|e| format!("не удалось инициализировать HTTPS-клиент: {e}"))?;
+
+    let sums_resp = strict_client
         .get(&checksums.url)
-        .header(
-            reqwest::header::USER_AGENT,
-            format!("puptr/{CURRENT_VERSION}"),
-        )
         .timeout(CHECK_TIMEOUT)
         .send()
         .await
@@ -375,10 +413,20 @@ pub async fn download_verified(
             sums_resp.status().as_u16()
         ));
     }
-    let sums_text = sums_resp
-        .text()
+    if sums_resp
+        .content_length()
+        .is_some_and(|n| n > MAX_CHECKSUMS_BYTES as u64)
+    {
+        return Err("файл SHA256SUMS.txt превышает допустимый размер".into());
+    }
+    let sums_bytes = sums_resp
+        .bytes()
         .await
         .map_err(|e| format!("ошибка чтения SHA256SUMS.txt: {e}"))?;
+    if sums_bytes.len() > MAX_CHECKSUMS_BYTES {
+        return Err("файл SHA256SUMS.txt превышает допустимый размер".into());
+    }
+    let sums_text = String::from_utf8_lossy(&sums_bytes);
     let sums = parse_sha256_sums(&sums_text);
     let expected_hash = sums.get(&asset.name).ok_or_else(|| {
         format!(
@@ -387,12 +435,8 @@ pub async fn download_verified(
         )
     })?;
 
-    let bin_resp = client
+    let bin_resp = strict_client
         .get(&asset.url)
-        .header(
-            reqwest::header::USER_AGENT,
-            format!("puptr/{CURRENT_VERSION}"),
-        )
         .timeout(DOWNLOAD_TIMEOUT)
         .send()
         .await
@@ -404,10 +448,25 @@ pub async fn download_verified(
             bin_resp.status().as_u16()
         ));
     }
+    if bin_resp
+        .content_length()
+        .is_some_and(|n| n > MAX_UPDATE_ASSET_BYTES as u64)
+    {
+        return Err(format!(
+            "файл {} превышает допустимый размер обновления",
+            asset.name
+        ));
+    }
     let bytes = bin_resp
         .bytes()
         .await
         .map_err(|e| format!("ошибка чтения {}: {e}", asset.name))?;
+    if bytes.len() > MAX_UPDATE_ASSET_BYTES {
+        return Err(format!(
+            "файл {} превышает допустимый размер обновления",
+            asset.name
+        ));
+    }
 
     if !verify_sha256(&bytes, expected_hash) {
         return Err(format!(
@@ -538,5 +597,33 @@ mod tests {
         );
         assert!(verify_sha256(data, &digest.to_uppercase()));
         assert!(!verify_sha256(b"tampered", &digest));
+    }
+
+    #[test]
+    fn trusted_github_url_checks_reject_downgrades_and_lookalikes() {
+        assert!(is_trusted_github_https_url(
+            "https://github.com/dcnck/puptr/releases/download/v0.2.0/setup.exe"
+        ));
+        assert!(is_trusted_github_https_url(
+            "https://objects.githubusercontent.com/abc/setup.exe"
+        ));
+        assert!(!is_trusted_github_https_url(
+            "http://github.com/dcnck/puptr/releases"
+        ));
+        assert!(!is_trusted_github_https_url(
+            "https://github.com.evil.example/dcnck/puptr"
+        ));
+        assert!(!is_trusted_github_https_url(
+            "https://evil@github.com/dcnck/puptr"
+        ));
+
+        assert!(is_trusted_repo_page_url("https://github.com/dcnck/puptr"));
+        assert!(is_trusted_repo_page_url(
+            "https://github.com/dcnck/puptr/releases/tag/v0.2.0"
+        ));
+        assert!(!is_trusted_repo_page_url(
+            "https://github.com/dcnck/puptr-evil"
+        ));
+        assert!(!is_trusted_repo_page_url("https://github.com/other/repo"));
     }
 }

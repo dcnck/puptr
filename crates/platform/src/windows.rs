@@ -932,6 +932,35 @@ pub fn launch_in_terminal(exe: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Открыть HTTP(S)-ссылку в системном браузере напрямую через Win32 `ShellExecuteW`
+/// без запуска `cmd.exe` (исключает шелл-инъекцию через `&`, `|`, `%`, `^`).
+pub fn open_url_in_browser(url: &str) -> Result<()> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        bail!("разрешены только http(s)-ссылки");
+    }
+    if trimmed.chars().any(char::is_control) {
+        bail!("ссылка содержит недопустимые управляющие символы");
+    }
+    let op = encode_utf16_nul("open");
+    let target = encode_utf16_nul(trimmed);
+    // SAFETY: ShellExecuteW напрямую передаёт URL обработчику схемы без интерпретации cmd.exe.
+    let res = unsafe {
+        ShellExecuteW(
+            null_mut(),
+            op.as_ptr(),
+            target.as_ptr(),
+            null(),
+            null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (res as usize) <= 32 {
+        bail!("не удалось открыть браузер (код {})", res as usize);
+    }
+    Ok(())
+}
+
 /// Открыть файл в штатном редакторе Windows (с откатом на Блокнот для `.toml`).
 pub fn open_file_in_editor(path: &Path) -> Result<()> {
     let op = encode_utf16_nul("open");
