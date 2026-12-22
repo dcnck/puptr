@@ -108,6 +108,14 @@ puptr/
 
 ---
 
+## Feedback & Bug Reports
+
+Found a bug or have an idea?
+- [Report a bug or suggest a feature](https://github.com/dcnck/puptr/issues/new/choose) (GitHub Issues — English or Russian)
+- [Questions & general discussion](https://github.com/dcnck/puptr/discussions) (GitHub Discussions)
+
+---
+
 ## Support the Project
 
 `puptr` is completely free and open-source. If it saves you time, you can support the author (`dcnck`):

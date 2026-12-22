@@ -1,0 +1,37 @@
+name: Feature Request / Предложить идею
+description: Suggest a new feature, engine, or UX improvement / Предложить новую функцию или улучшение
+title: "[Idea]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to make **puptr** better? Write in **English** or **Russian**.
+        Есть идея, как сделать **puptr** удобнее? Можно писать на **русском** или **английском**.
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / Платформа
+      options:
+        - Both (Windows 11 & Linux)
+        - Windows 11
+        - Linux (Wayland / Hyprland)
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case / Какую задачу это решает
+      description: What workflow is missing or feels inconvenient right now?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution / Как вы это видите
+      description: Optional — describe how you'd like it to behave.
+    validations:
+      required: false

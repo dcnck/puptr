@@ -1,0 +1,66 @@
+name: Bug Report / Сообщить об ошибке
+description: Report a crash, wrong behavior, or UI issue / Сообщить о баге или сбое
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! You can write in **English** or **Russian**.
+        Спасибо за репорт! Можно писать на **русском** или **английском**.
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform / Платформа
+      options:
+        - Windows 11
+        - Linux (Wayland / Hyprland)
+        - Other / Другое
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: puptr version / Версия puptr
+      description: Shown in the bottom-left corner of Settings or via `puptr --version`.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Translation engine / Движок перевода
+      options:
+        - Mozhi
+        - Google Translate
+        - LLM (OpenAI / ChatGPT / Gemini / OpenRouter / OpenCode)
+        - Local LLM (Ollama / LM Studio / llama.cpp / vLLM)
+        - LibreTranslate
+        - StarDict / GoldenDict
+        - Windows OCR (Ctrl+Alt+Q / clipboard image)
+        - Not related to an engine / Не связано с движком
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened & steps to reproduce / Что произошло и как воспроизвести
+      description: Briefly describe the problem and the steps to trigger it (which app you selected text in, hotkey used, etc.).
+      placeholder: |
+        1. Select text in ...
+        2. Press Alt+X
+        3. Expected ..., got ...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check / Проверка приватности
+      options:
+        - label: I removed any API keys, tokens, and personal/confidential text from my report and screenshots. / Я убрал(а) API-ключи, токены и личные тексты из описания и скриншотов.
+          required: true

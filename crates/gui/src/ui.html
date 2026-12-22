@@ -343,6 +343,7 @@
       <div class="status-pill"><span id="daemonDot" class="dot"></span><span id="daemonText"></span></div>
       <button class="link-btn" id="openConfigBtn" data-i18n="open_config"></button>
       <button class="link-btn" id="openUpdateBtn" style="color:var(--muted);" data-i18n="check_updates"></button>
+      <button class="link-btn" id="openFeedbackBtn" style="color:var(--muted);" data-i18n="feedback_bugs"></button>
       <button class="link-btn" id="openDonateBtn" style="color:var(--muted);" data-i18n="support_project"></button>
       <div class="status-pill" id="appVersion" style="opacity:0.65;font-size:11px;padding-top:2px;"></div>
     </div>
@@ -733,6 +734,7 @@ const I18N = {
     upd_installing: 'Скачивание и проверка SHA-256…',
     upd_restarting: 'Обновление запущено — puptr сейчас перезапустится в трее…',
     upd_err_badge: 'Ошибка',
+    feedback_bugs: '💬 Баги и идеи',
     support_project: '♡ Поддержать проект',
     donate_title: 'Поддержать puptr',
     donate_desc: 'puptr полностью бесплатен и открыт под лицензией GPL-3.0. Если программа помогает в работе — можно поддержать автора (dcnck). Нажмите на адрес, чтобы скопировать.',
@@ -943,6 +945,7 @@ const I18N = {
     upd_installing: 'Downloading & verifying SHA-256…',
     upd_restarting: 'Updating in place — puptr will restart in the tray shortly…',
     upd_err_badge: 'Error',
+    feedback_bugs: '💬 Feedback & bugs',
     support_project: '♡ Support project',
     donate_title: 'Support puptr',
     donate_desc: 'puptr is completely free and open-source under GPL-3.0. If it saves you time, you can support the author (dcnck). Click any address to copy it.',
@@ -1153,6 +1156,7 @@ const I18N = {
     upd_installing: 'Завантаження та перевірка SHA-256…',
     upd_restarting: 'Оновлення запущено — puptr зараз перезапуститься у треї…',
     upd_err_badge: 'Помилка',
+    feedback_bugs: '💬 Баги та ідеї',
     support_project: '♡ Підтримати проєкт',
     donate_title: 'Підтримати puptr',
     donate_desc: 'puptr повністю безкоштовний і відкритий під ліцензією GPL-3.0. Якщо програма допомагає в роботі — можна підтримати автора (dcnck). Натисніть на адресу, щоб скопіювати.',
@@ -1906,6 +1910,9 @@ document.getElementById('installPopularLangsBtn').addEventListener('click', asyn
   }
 });
 document.getElementById('openConfigBtn').addEventListener('click', () => rpc('open_config').catch(e => toast(e.message, true)));
+document.getElementById('openFeedbackBtn').addEventListener('click', () => {
+  rpc('open_url', { url: 'https://github.com/dcnck/puptr/issues/new/choose' }).catch(e => toast(e.message, true));
+});
 
 let LAST_UPDATE_RES = null;
 const updateModal = document.getElementById('updateModal');

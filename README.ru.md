@@ -731,6 +731,12 @@ puptr ping   # предупредит, если демон собран друг
 systemctl --user restart puptr-daemon
 ```
 
+## Обратная связь и баги
+
+Нашли ошибку или есть идея по улучшению?
+- [Сообщить о баге или предложить идею](https://github.com/dcnck/puptr/issues/new/choose) (GitHub Issues — можно писать на русском или английском)
+- [Вопросы и обсуждения](https://github.com/dcnck/puptr/discussions) (GitHub Discussions)
+
 ## Поддержать проект
 
 `puptr` полностью бесплатен и открыт. Если утилита экономит вам время, можно поддержать разработку (`dcnck`):
