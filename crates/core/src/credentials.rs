@@ -34,6 +34,28 @@ pub fn is_local(base_url: &str) -> bool {
     }
 }
 
+/// Проверить, что два URL относятся к одному origin (scheme + host + port).
+///
+/// Используется перед подстановкой сохранённого ключа из системного хранилища,
+/// чтобы правка `base_url` в настройках не отправила старый ключ на другой хост.
+pub fn same_origin(a: &str, b: &str) -> bool {
+    let parse = |raw: &str| {
+        let trimmed = raw.trim();
+        let candidate = if trimmed.contains("://") {
+            trimmed.to_string()
+        } else {
+            format!("http://{trimmed}")
+        };
+        url::Url::parse(&candidate).ok()
+    };
+    let (Some(ua), Some(ub)) = (parse(a), parse(b)) else {
+        return false;
+    };
+    let oa = ua.origin();
+    let ob = ub.origin();
+    oa.is_tuple() && oa == ob
+}
+
 /// Найти ключ API для подключения.
 ///
 /// Порядок поиска:
@@ -169,5 +191,29 @@ mod tests {
         assert!(!is_local("https://127.0.0.1:password@remote.invalid/v1"));
         assert!(!is_local("https://localhost.attacker.invalid/v1"));
         assert!(!is_local("http://example.local.attacker.invalid/v1"));
+    }
+
+    #[test]
+    fn same_origin_checks_scheme_host_and_port() {
+        assert!(same_origin(
+            "https://api.openai.com/v1",
+            "https://api.openai.com:443/v2/models"
+        ));
+        assert!(same_origin(
+            "http://127.0.0.1:5000",
+            "http://127.0.0.1:5000/translate"
+        ));
+        assert!(!same_origin(
+            "https://api.openai.com/v1",
+            "https://evil.example/v1"
+        ));
+        assert!(!same_origin(
+            "https://api.openai.com/v1",
+            "http://api.openai.com/v1"
+        ));
+        assert!(!same_origin(
+            "http://127.0.0.1:8080/v1",
+            "http://127.0.0.1:8081/v1"
+        ));
     }
 }

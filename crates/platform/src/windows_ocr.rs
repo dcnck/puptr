@@ -32,15 +32,18 @@ use windows_sys::Win32::System::DataExchange::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Ole::CF_BITMAP;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, VK_ESCAPE};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    ReleaseCapture, SetCapture, VK_ESCAPE, VK_F4,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
     GWLP_USERDATA, GetCursorPos, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, IDC_CROSS,
     LoadCursorW, MSG, PostMessageW, RegisterClassExW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
     SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOW, SetCursor, SetForegroundWindow,
-    SetWindowLongPtrW, ShowWindow, TranslateMessage, WM_CAPTURECHANGED, WM_ERASEBKGND, WM_KEYDOWN,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NULL, WM_PAINT, WM_RBUTTONDOWN, WM_SETCURSOR,
-    WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    SetWindowLongPtrW, ShowWindow, TranslateMessage, WM_CAPTURECHANGED, WM_CLOSE, WM_ERASEBKGND,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NULL, WM_PAINT, WM_RBUTTONDOWN,
+    WM_SETCURSOR, WM_SYSKEYDOWN, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WS_VISIBLE,
 };
 
 /// Захваченное изображение в формате top-down 32-bit BGRA (4 байта на пиксель).
@@ -1038,6 +1041,34 @@ unsafe extern "system" fn snip_wnd_proc(
                     PostMessageW(hwnd, WM_NULL, 0, 0);
                 }
                 0
+            }
+            WM_CLOSE => {
+                let mut st = state_cell.borrow_mut();
+                if !st.done {
+                    st.selection = None;
+                    st.dragging = false;
+                    st.done = true;
+                    drop(st);
+                    ReleaseCapture();
+                    PostMessageW(hwnd, WM_NULL, 0, 0);
+                }
+                0
+            }
+            WM_SYSKEYDOWN => {
+                if wparam as u16 == VK_F4 {
+                    let mut st = state_cell.borrow_mut();
+                    if !st.done {
+                        st.selection = None;
+                        st.dragging = false;
+                        st.done = true;
+                        drop(st);
+                        ReleaseCapture();
+                        PostMessageW(hwnd, WM_NULL, 0, 0);
+                    }
+                    0
+                } else {
+                    DefWindowProcW(hwnd, msg, wparam, lparam)
+                }
             }
             WM_KEYDOWN => {
                 if wparam as u16 == VK_ESCAPE {

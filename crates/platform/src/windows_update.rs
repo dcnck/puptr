@@ -173,54 +173,63 @@ pub fn launch_silent_setup(setup_exe: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Экранировать строку для одинарных кавычек PowerShell (`'` → `''`).
-fn ps_single_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+/// Полный системный путь до Windows PowerShell (защита от EXE/DLL-hijacking в Downloads\).
+fn resolve_powershell_exe() -> PathBuf {
+    let root = std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("WINDIR"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    root.join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe")
 }
 
-/// Построить самоудаляющийся PowerShell-скрипт подмены бинарников для portable-установки.
-fn build_portable_swap_script(zip_path: &Path, target_dir: &Path, extract_dir: &Path) -> String {
-    let zip_q = ps_single_quote(&zip_path.to_string_lossy());
-    let target_q = ps_single_quote(&target_dir.to_string_lossy());
-    let extract_q = ps_single_quote(&extract_dir.to_string_lossy());
-
-    format!(
-        r#"$ErrorActionPreference = 'Stop'
-$zip = {zip_q}
-$target = {target_q}
-$stage = {extract_q}
+/// Статический параметризованный PowerShell-скрипт подмены бинарников для portable-установки.
+/// Пути передаются отдельными аргументами через `param(...)` и всегда обрабатываются
+/// с `-LiteralPath`, чтобы кавычки и `[` / `]` в путях не ломали и не внедряли команды.
+fn build_portable_swap_script() -> &'static str {
+    r#"param(
+    [Parameter(Mandatory=$true)][string]$zip,
+    [Parameter(Mandatory=$true)][string]$target,
+    [Parameter(Mandatory=$true)][string]$stage
+)
+$ErrorActionPreference = 'Stop'
 
 Start-Sleep -Milliseconds 400
 # Закрываем только процессы puptr, чтобы освободить бинарники перед копированием.
 Get-Process -Name 'puptr','puptr-gui','puptrw' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 500
 
-if (Test-Path $stage) {{ Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }}
-Expand-Archive -Path $zip -DestinationPath $stage -Force
+if (Test-Path -LiteralPath $stage) {
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+}
+Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
 
-foreach ($name in @('puptr.exe','puptrw.exe','puptr-gui.exe','LICENSE')) {{
+foreach ($name in @('puptr.exe','puptrw.exe','puptr-gui.exe','LICENSE')) {
     $src = Join-Path $stage $name
-    if (Test-Path $src) {{
-        Copy-Item -Path $src -Destination (Join-Path $target $name) -Force
-    }}
-}}
+    if (Test-Path -LiteralPath $src) {
+        Copy-Item -LiteralPath $src -Destination (Join-Path $target $name) -Force
+    }
+}
 
 $srcLangs = Join-Path $stage 'langpacks'
 $dstLangs = Join-Path $target 'langpacks'
-if ((Test-Path $srcLangs) -and (Test-Path $dstLangs)) {{
-    Copy-Item -Path (Join-Path $srcLangs '*.lp') -Destination $dstLangs -Force -ErrorAction SilentlyContinue
-}}
+if ((Test-Path -LiteralPath $srcLangs) -and (Test-Path -LiteralPath $dstLangs)) {
+    Get-ChildItem -LiteralPath $srcLangs -Filter '*.lp' -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $dstLangs -Force -ErrorAction SilentlyContinue
+    }
+}
 
 $launcher = Join-Path $target 'puptrw.exe'
-if (Test-Path $launcher) {{
+if (Test-Path -LiteralPath $launcher) {
     Start-Process -FilePath $launcher -WorkingDirectory $target
-}}
+}
 
-Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
-Remove-Item -Force $zip -ErrorAction SilentlyContinue
-Remove-Item -Force $PSCommandPath -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 "#
-    )
 }
 
 /// Запустить фоновую замену файлов из проверенного `portable.zip` и перезапустить `puptrw.exe`.
@@ -233,7 +242,7 @@ pub fn launch_portable_swap(zip_path: &Path, target_dir: &Path) -> Result<()> {
     let extract_dir = stage_root.join("extracted");
     let script_path = stage_root.join("apply-update.ps1");
 
-    let script = build_portable_swap_script(zip_path, target_dir, &extract_dir);
+    let script = build_portable_swap_script();
     // Записываем с UTF-8 BOM, чтобы Windows PowerShell 5.1 корректно читал кириллические пути.
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice(script.as_bytes());
@@ -244,7 +253,7 @@ pub fn launch_portable_swap(zip_path: &Path, target_dir: &Path) -> Result<()> {
         )
     })?;
 
-    Command::new("powershell.exe")
+    Command::new(resolve_powershell_exe())
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -255,6 +264,12 @@ pub fn launch_portable_swap(zip_path: &Path, target_dir: &Path) -> Result<()> {
             "-File",
         ])
         .arg(&script_path)
+        .arg("-zip")
+        .arg(zip_path)
+        .arg("-target")
+        .arg(target_dir)
+        .arg("-stage")
+        .arg(&extract_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -278,18 +293,21 @@ mod tests {
     }
 
     #[test]
-    fn quotes_powershell_paths_safely() {
-        assert_eq!(
-            ps_single_quote(r"C:\Users\O'Connor\puptr"),
-            r"'C:\Users\O''Connor\puptr'"
+    fn resolves_absolute_powershell_and_uses_parameterized_literal_paths() {
+        let ps = resolve_powershell_exe();
+        let lower = ps.to_string_lossy().to_ascii_lowercase();
+        assert!(ps.is_absolute(), "ожидался абсолютный путь: {ps:?}");
+        assert!(
+            lower.ends_with(r"system32\windowspowershell\v1.0\powershell.exe"),
+            "неожиданный путь PowerShell: {ps:?}"
         );
-        let script = build_portable_swap_script(
-            Path::new(r"C:\Temp\puptr.zip"),
-            Path::new(r"C:\Users\O'Connor\puptr"),
-            Path::new(r"C:\Temp\extracted"),
-        );
-        assert!(script.contains(r"'C:\Users\O''Connor\puptr'"));
-        assert!(script.contains("Expand-Archive"));
+
+        let script = build_portable_swap_script();
+        assert!(script.starts_with("param("));
+        assert!(script.contains("Expand-Archive -LiteralPath $zip"));
+        assert!(script.contains("Get-ChildItem -LiteralPath $srcLangs"));
+        assert!(script.contains("Copy-Item -LiteralPath $_.FullName"));
+        assert!(script.contains("Remove-Item -LiteralPath $PSCommandPath"));
         assert!(script.contains("puptrw.exe"));
     }
 }

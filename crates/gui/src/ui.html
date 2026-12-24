@@ -2309,6 +2309,7 @@ document.getElementById('cmFetchModelsBtn').addEventListener('click', async () =
     const existing = editingConnId ? STATE.engine.connections.find(c => c.id === editingConnId) : null;
     const preset = STATE.providers.find(x => x.id === pid);
     const models = await rpc('fetch_models', {
+      id: editingConnId,
       provider: pid,
       base_url: document.getElementById('cmUrl').value.trim() || (preset ? preset.base_url : ''),
       api_key_env: existing ? existing.api_key_env : (preset ? preset.api_key_env : ''),

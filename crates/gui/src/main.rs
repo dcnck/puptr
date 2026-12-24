@@ -149,6 +149,11 @@ mod win_app {
         }
     }
 
+    fn is_trusted_webview_uri(uri: &str) -> bool {
+        let u = uri.trim();
+        u == "about:blank" || u.starts_with("data:text/html")
+    }
+
     fn resolve_script(id: u64, ok: bool, payload: &Value) -> String {
         let encoded = serde_json::to_string(payload).unwrap_or_else(|_| "null".into());
         format!("window.__puptrResolve({id}, {ok}, {encoded});")
@@ -395,7 +400,12 @@ mod win_app {
                     .filter(|s| !s.is_empty())
                     .map(str::to_string);
                 let mut cfg = Config::load_from(&cfg_path)?;
+                let saved_url = cfg.engine.libretranslate.base_url.clone();
                 if let Some(u) = url {
+                    // Не отправляем сохранённый ключ из keyring на другой origin.
+                    if !puptr_core::credentials::same_origin(&saved_url, &u) {
+                        cfg.engine.libretranslate.api_key_env.clear();
+                    }
                     cfg.engine.libretranslate.base_url = u;
                 }
                 let rt = tokio::runtime::Builder::new_current_thread()
@@ -477,6 +487,10 @@ mod win_app {
                 Ok(json!({ "installed": installed }))
             }
             "fetch_models" => {
+                let conn_id = payload
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty());
                 let provider = payload
                     .get("provider")
                     .and_then(Value::as_str)
@@ -525,7 +539,32 @@ mod win_app {
                 } else {
                     let key = match inline_key {
                         Some(k) => Some(k),
-                        None => puptr_core::credentials::resolve_key(&conn)?,
+                        None => {
+                            // Подставляем сохранённый ключ из keyring только если origin совпадает
+                            // с сохранённым подключением или официальным пресетом провайдера.
+                            let cfg = Config::load_from(&cfg_path).unwrap_or_default();
+                            let trusted_origin = if let Some(id) = conn_id {
+                                cfg.engine.llm.connections.get(id).is_some_and(|saved| {
+                                    puptr_core::credentials::same_origin(
+                                        &saved.base_url,
+                                        &conn.base_url,
+                                    )
+                                })
+                            } else {
+                                config::provider_preset(provider).is_some_and(|preset| {
+                                    !preset.base_url.is_empty()
+                                        && puptr_core::credentials::same_origin(
+                                            preset.base_url,
+                                            &conn.base_url,
+                                        )
+                                })
+                            };
+                            if trusted_origin {
+                                puptr_core::credentials::resolve_key(&conn)?
+                            } else {
+                                None
+                            }
+                        }
                     };
                     rt.block_on(puptr_core::models::fetch(&conn, key.as_deref()))?
                 };
@@ -632,7 +671,15 @@ mod win_app {
             .with_background_color(bg)
             .with_html(include_str!("ui.html"))
             .with_devtools(cfg!(debug_assertions))
+            // Блокируем drop файлов, переходы наружу и скачивания внутри окна настроек,
+            // чтобы сторонняя или локальная HTML-страница не получила доступ к RPC.
+            .with_drag_drop_handler(|_| true)
+            .with_navigation_handler(|url| is_trusted_webview_uri(&url))
+            .with_download_started_handler(|_, _| false)
             .with_ipc_handler(move |req| {
+                if !is_trusted_webview_uri(&req.uri().to_string()) {
+                    return;
+                }
                 if let Ok(msg) = serde_json::from_str::<RpcMessage>(req.body()) {
                     dispatch_rpc(msg, ipc_proxy.clone());
                 }

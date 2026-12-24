@@ -1398,7 +1398,7 @@ fn sum_up_probabilities(
     unigram_counts: &Option<HashMap<&'static str, usize>>,
     filtered: &HashSet<&'static str>,
 ) -> HashMap<&'static str, f64> {
-    let mut summed = HashMap::with_capacity(filtered.len());
+    let mut entries: Vec<(&'static str, f64)> = Vec::with_capacity(filtered.len());
     for &lang in filtered {
         let mut sum: f64 = probability_maps
             .iter()
@@ -1413,8 +1413,20 @@ fn sum_up_probabilities(
         }
 
         if sum != 0.0 {
-            summed.insert(lang, sum.exp());
+            entries.push((lang, sum));
         }
+    }
+    let mut summed = HashMap::with_capacity(entries.len());
+    if entries.is_empty() {
+        return summed;
+    }
+    // Сдвиг log-sum-exp защищает от underflow в f64::exp() на очень длинных текстах.
+    let max_sum = entries
+        .iter()
+        .map(|(_, s)| *s)
+        .fold(f64::NEG_INFINITY, f64::max);
+    for (lang, sum) in entries {
+        summed.insert(lang, (sum - max_sum).exp());
     }
     summed
 }
@@ -1678,6 +1690,31 @@ mod tests {
                 .detect("всё")
                 .map(|l| l.code().to_string()),
             Some("uk".into())
+        );
+    }
+
+    #[test]
+    fn detects_very_long_texts_without_exp_underflow() {
+        let det = Detector::new("ru").unwrap();
+        let ru_long = "Привет, это длинный тестовый текст на русском языке для проверки устойчивости вычислений. "
+            .repeat(200);
+        let en_long = "Hello, this is a long test sentence in English to verify numerical stability without underflow. "
+            .repeat(200);
+        assert!(ru_long.chars().count() > 10_000);
+        assert!(en_long.chars().count() > 10_000);
+
+        let ru_vals = det.compute_confidence_values(&ru_long);
+        assert_eq!(ru_vals.first().map(|(l, _)| *l), Some("ru"));
+        assert!(
+            ru_vals.first().is_some_and(|(_, c)| *c > 0.9),
+            "ожидалась высокая уверенность для длинного ru: {ru_vals:?}"
+        );
+
+        let en_vals = det.compute_confidence_values(&en_long);
+        assert_eq!(en_vals.first().map(|(l, _)| *l), Some("en"));
+        assert!(
+            en_vals.first().is_some_and(|(_, c)| *c > 0.9),
+            "ожидалась высокая уверенность для длинного en: {en_vals:?}"
         );
     }
 }

@@ -463,18 +463,17 @@ fn read_clipboard_text_raw(max_bytes: Option<usize>) -> Option<String> {
         if handle.is_null() {
             return None;
         }
-        if let Some(limit) = max_bytes {
-            let size = GlobalSize(handle as HGLOBAL);
-            if size > limit {
-                return None;
-            }
+        let byte_size = GlobalSize(handle as HGLOBAL);
+        if byte_size < 2 || max_bytes.is_some_and(|limit| byte_size > limit) {
+            return None;
         }
+        let max_u16s = byte_size / std::mem::size_of::<u16>();
         let ptr = GlobalLock(handle as HGLOBAL) as *const u16;
         if ptr.is_null() {
             return None;
         }
         let mut len = 0usize;
-        while *ptr.add(len) != 0 {
+        while len < max_u16s && *ptr.add(len) != 0 {
             len += 1;
         }
         let slice = std::slice::from_raw_parts(ptr, len);
@@ -2017,7 +2016,10 @@ impl OverlayWindow {
     }
 
     fn register_esc_hotkey(&self) {
-        if self.esc_registered.get() || self.interactive.get() {
+        if self.esc_registered.get()
+            || self.interactive.get()
+            || MOUSE_BADGE_VISIBLE.load(Ordering::Relaxed)
+        {
             return;
         }
         // SAFETY: временный Esc-хоткей регистрируется только пока облачко видимо, без хуков.
@@ -2074,6 +2076,7 @@ impl OverlayWindow {
     /// Скрыть окно, не разрушая его (хоткей продолжает работать).
     pub fn hide(&self) {
         self.unregister_esc_hotkey();
+        MOUSE_BADGE_VISIBLE.store(false, Ordering::Relaxed);
         self.kill_copied_timer();
         self.set_interactive(false);
         // SAFETY: hwnd принадлежит этому окну.
@@ -2165,6 +2168,10 @@ impl OverlayWindow {
     /// лишний раз не слать события прокрутки/правого клика, когда значка нет).
     pub fn set_badge_visible(&self, visible: bool) {
         MOUSE_BADGE_VISIBLE.store(visible, Ordering::Relaxed);
+        if visible {
+            // Пока показан только плавающий значок, глобальный Esc не должен перехватываться у других приложений.
+            self.unregister_esc_hotkey();
+        }
     }
 
     /// Проверить, попадает ли экранная точка (x, y) внутрь видимого окна облачка.
@@ -2288,6 +2295,25 @@ impl OverlayWindow {
             taskbar_recreated: Cell::new(false),
         };
 
+        struct UserDataGuard {
+            hwnd: HWND,
+            tray_hwnd: HWND,
+        }
+
+        impl Drop for UserDataGuard {
+            fn drop(&mut self) {
+                // SAFETY: обнуляем GWLP_USERDATA до уничтожения локального EventQueue (в том числе при panic).
+                unsafe {
+                    if IsWindow(self.hwnd) != 0 {
+                        SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
+                    }
+                    if IsWindow(self.tray_hwnd) != 0 {
+                        SetWindowLongPtrW(self.tray_hwnd, GWLP_USERDATA, 0);
+                    }
+                }
+            }
+        }
+
         // SAFETY: очередь EventQueue валидна на весь блокирующий GetMessageW-цикл;
         // wnd_proc и tray_wnd_proc только складывают события в очередь и будят GetMessageW,
         // не вызывая handler реентерабельно даже во время вложенного цикла TrackPopupMenuEx.
@@ -2295,6 +2321,10 @@ impl OverlayWindow {
             let queue_ptr = (&raw mut queue) as isize;
             SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, queue_ptr);
             SetWindowLongPtrW(self.tray_hwnd, GWLP_USERDATA, queue_ptr);
+            let _user_data_guard = UserDataGuard {
+                hwnd: self.hwnd,
+                tray_hwnd: self.tray_hwnd,
+            };
             let mut msg: MSG = std::mem::zeroed();
             while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
                 TranslateMessage(&msg);
@@ -2309,12 +2339,6 @@ impl OverlayWindow {
                     };
                     handler(&self, event);
                 }
-            }
-            if IsWindow(self.hwnd) != 0 {
-                SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
-            }
-            if IsWindow(self.tray_hwnd) != 0 {
-                SetWindowLongPtrW(self.tray_hwnd, GWLP_USERDATA, 0);
             }
         }
     }

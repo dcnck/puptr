@@ -309,7 +309,7 @@ pub async fn check_latest_from(
         .timeout(CHECK_TIMEOUT)
         .send()
         .await
-        .map_err(|e| format!("не удалось подключиться к GitHub: {e}"))?;
+        .map_err(|e| format!("не удалось подключиться к GitHub: {}", e.without_url()))?;
 
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         return Err(
@@ -323,10 +323,12 @@ pub async fn check_latest_from(
         return Err(format!("GitHub API вернул статус {}", status.as_u16()));
     }
 
-    let releases: Vec<GhRelease> = resp
-        .json()
-        .await
-        .map_err(|e| format!("не удалось разобрать ответ GitHub Releases: {e}"))?;
+    let releases: Vec<GhRelease> = resp.json().await.map_err(|e| {
+        format!(
+            "не удалось разобрать ответ GitHub Releases: {}",
+            e.without_url()
+        )
+    })?;
 
     Ok(select_best_release(releases, current_version))
 }
@@ -406,7 +408,7 @@ pub async fn download_verified(
         .timeout(CHECK_TIMEOUT)
         .send()
         .await
-        .map_err(|e| format!("не удалось скачать SHA256SUMS.txt: {e}"))?;
+        .map_err(|e| format!("не удалось скачать SHA256SUMS.txt: {}", e.without_url()))?;
     if !sums_resp.status().is_success() {
         return Err(format!(
             "не удалось скачать SHA256SUMS.txt (HTTP {})",
@@ -422,7 +424,7 @@ pub async fn download_verified(
     let sums_bytes = sums_resp
         .bytes()
         .await
-        .map_err(|e| format!("ошибка чтения SHA256SUMS.txt: {e}"))?;
+        .map_err(|e| format!("ошибка чтения SHA256SUMS.txt: {}", e.without_url()))?;
     if sums_bytes.len() > MAX_CHECKSUMS_BYTES {
         return Err("файл SHA256SUMS.txt превышает допустимый размер".into());
     }
@@ -440,7 +442,7 @@ pub async fn download_verified(
         .timeout(DOWNLOAD_TIMEOUT)
         .send()
         .await
-        .map_err(|e| format!("не удалось скачать {}: {e}", asset.name))?;
+        .map_err(|e| format!("не удалось скачать {}: {}", asset.name, e.without_url()))?;
     if !bin_resp.status().is_success() {
         return Err(format!(
             "не удалось скачать {} (HTTP {})",
@@ -460,7 +462,7 @@ pub async fn download_verified(
     let bytes = bin_resp
         .bytes()
         .await
-        .map_err(|e| format!("ошибка чтения {}: {e}", asset.name))?;
+        .map_err(|e| format!("ошибка чтения {}: {}", asset.name, e.without_url()))?;
     if bytes.len() > MAX_UPDATE_ASSET_BYTES {
         return Err(format!(
             "файл {} превышает допустимый размер обновления",
