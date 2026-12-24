@@ -3271,7 +3271,7 @@ dependencies = [
 
 [[package]]
 name = "puptr"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -3285,7 +3285,7 @@ dependencies = [
 
 [[package]]
 name = "puptr-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3308,7 +3308,7 @@ dependencies = [
 
 [[package]]
 name = "puptr-daemon"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3321,7 +3321,7 @@ dependencies = [
 
 [[package]]
 name = "puptr-gui"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "puptr-core",
@@ -3336,7 +3336,7 @@ dependencies = [
 
 [[package]]
 name = "puptr-platform"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "rustix",
@@ -3348,7 +3348,7 @@ dependencies = [
 
 [[package]]
 name = "puptr-popup"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "cosmic-text",
@@ -3364,7 +3364,7 @@ dependencies = [
 
 [[package]]
 name = "puptr-tui"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "crossterm",

@@ -3,6 +3,23 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 нумерация — [SemVer](https://semver.org/lang/ru/).
 
+## [0.2.2] — 2026-12-24
+
+### Безопасность
+
+- В окне настроек WebView2 (`puptr-gui`) заблокированы drag-and-drop файлов, внешняя навигация, скачивания и вызовы `ipc_handler` с недоверенных URI.
+- В `fetch_models` и `test_libretranslate` добавлена проверка совпадения `origin` (scheme + host + port) перед подстановкой сохранённого ключа из keyring.
+- Портативный PowerShell-апдейтер переведён на абсолютный системный путь `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`, передачу путей через `param(...)` и `-LiteralPath`.
+- В ошибках `update.rs` скрыты полные URL запросов через `.without_url()`.
+
+### Исправлено
+
+- Чтение `CF_UNICODETEXT` из буфера обмена ограничено фактическим `GlobalSize`.
+- В `OverlayWindow::run` добавлен RAII-гард очистки `GWLP_USERDATA` до уничтожения `EventQueue` (в том числе при `panic`).
+- Глобальный `Esc` больше не перехватывается, пока показан только плавающий значок выделения (`SelectionBadge`).
+- В окне выделения области OCR добавлена чистая отмена по `Alt+F4` / `WM_CLOSE`.
+- В определении языка добавлен сдвиг log-sum-exp, защищающий от `f64::exp()` underflow на длинных текстах.
+
 ## [0.2.1] — 2026-12-24
 
 ### Безопасность
