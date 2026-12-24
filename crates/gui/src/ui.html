@@ -340,8 +340,6 @@
     </button>
 
     <div class="sidebar-foot">
-      <div class="status-pill"><span id="daemonDot" class="dot"></span><span id="daemonText"></span></div>
-      <button class="link-btn" id="openConfigBtn" data-i18n="open_config"></button>
       <button class="link-btn" id="openUpdateBtn" style="color:var(--muted);" data-i18n="check_updates"></button>
       <button class="link-btn" id="openFeedbackBtn" style="color:var(--muted);" data-i18n="feedback_bugs"></button>
       <button class="link-btn" id="openDonateBtn" style="color:var(--muted);" data-i18n="support_project"></button>
@@ -415,6 +413,13 @@
             <div class="row-desc" data-i18n="hints_desc"></div>
           </div>
           <label class="toggle"><input type="checkbox" id="hintsToggle" /><span class="slider"></span></label>
+        </div>
+        <div class="row">
+          <div class="row-info">
+            <div class="row-title" data-i18n="config_file"></div>
+            <div class="row-desc" id="configPathDesc" data-i18n="config_file_desc"></div>
+          </div>
+          <button class="btn" id="openConfigBtn" data-i18n="open_config"></button>
         </div>
       </div>
 
@@ -716,6 +721,8 @@ const I18N = {
     nav_llm: 'Движки и LLM',
     nav_hotkeys: 'Горячие клавиши',
     open_config: 'Открыть config.toml…',
+    config_file: 'Файл конфигурации',
+    config_file_desc: 'Ручное редактирование параметров в config.toml',
     check_updates: '↻ Проверить обновления',
     update_available_btn: (v) => `⬆ Доступна v${v}`,
     upd_title: 'Обновление puptr',
@@ -742,8 +749,6 @@ const I18N = {
     wallet_copied: 'Скопировано ✓',
     toast_wallet_copied: (label) => `Адрес ${label} скопирован`,
     close: 'Закрыть',
-    daemon_on: 'puptr работает в трее',
-    daemon_off: 'Фоновый процесс не запущен',
     gen_title: 'Общее и языки',
     gen_lead: 'Направление умного перевода, поведение автовставки и активные языки определения.',
     native_lang: 'Родной язык',
@@ -927,6 +932,8 @@ const I18N = {
     nav_llm: 'Engines & LLM',
     nav_hotkeys: 'Hotkeys',
     open_config: 'Open config.toml…',
+    config_file: 'Configuration file',
+    config_file_desc: 'Manually edit settings in config.toml',
     check_updates: '↻ Check for updates',
     update_available_btn: (v) => `⬆ Update v${v}`,
     upd_title: 'Update puptr',
@@ -953,8 +960,6 @@ const I18N = {
     wallet_copied: 'Copied ✓',
     toast_wallet_copied: (label) => `${label} address copied`,
     close: 'Close',
-    daemon_on: 'puptr is running in tray',
-    daemon_off: 'Background process not running',
     gen_title: 'General & Languages',
     gen_lead: 'Smart translation direction, auto-insert behavior, and active detection languages.',
     native_lang: 'Native language',
@@ -1138,6 +1143,8 @@ const I18N = {
     nav_llm: 'Рушії та LLM',
     nav_hotkeys: 'Гарячі клавіші',
     open_config: 'Відкрити config.toml…',
+    config_file: 'Файл конфігурації',
+    config_file_desc: 'Ручне редагування параметрів у config.toml',
     check_updates: '↻ Перевірити оновлення',
     update_available_btn: (v) => `⬆ Доступна v${v}`,
     upd_title: 'Оновлення puptr',
@@ -1164,8 +1171,6 @@ const I18N = {
     wallet_copied: 'Скопійовано ✓',
     toast_wallet_copied: (label) => `Адресу ${label} скопійовано`,
     close: 'Закрити',
-    daemon_on: 'puptr працює в треї',
-    daemon_off: 'Фоновий процес не запущено',
     gen_title: 'Загальне та мови',
     gen_lead: 'Напрямок розумного перекладу, поведінка автовставки та активні мови визначення.',
     native_lang: 'Рідна мова',
@@ -1453,8 +1458,8 @@ function renderAll() {
   applyStaticI18n();
   document.documentElement.dataset.theme = STATE.system_light ? 'light' : 'dark';
 
-  document.getElementById('daemonDot').className = 'dot' + (STATE.desktop_running ? ' ok' : '');
-  document.getElementById('daemonText').textContent = STATE.desktop_running ? t.daemon_on : t.daemon_off;
+  const cfgDesc = document.getElementById('configPathDesc');
+  if (cfgDesc && STATE.config_path) cfgDesc.textContent = STATE.config_path;
   if (STATE.version) {
     const verEl = document.getElementById('appVersion');
     if (verEl) verEl.textContent = `puptr v${STATE.version}`;
