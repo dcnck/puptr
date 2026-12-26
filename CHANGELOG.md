@@ -3,6 +3,18 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 нумерация — [SemVer](https://semver.org/lang/ru/).
 
+## [0.2.4] — 2026-12-27
+
+### Highlights (Windows 11)
+
+- **Single unified `puptr.exe`** — merged `puptr-gui.exe` and `puptrw.exe` into one silent `puptr.exe` (~7–8 MB smaller portable archive, zero console flash). Double-clicking `puptr.exe` launches in the tray; double-clicking again opens Settings; CLI commands (`translate`, `detect`, `update`, `settings`) continue working from terminals. Upgrading automatically removes legacy `puptrw.exe` and `puptr-gui.exe`.
+- **Circle mouse gesture translation (optional, off by default)** — enable **Settings → General & Languages → Behavior → Translate with circle mouse gesture**: select text with the mouse, release, and draw a rough circle with the cursor in either direction within 6 seconds to show the translation bubble without touching the keyboard or overwriting the original text.
+
+### Главное (Windows 11)
+
+- **Один единый `puptr.exe`** — объединены `puptr.exe`, `puptr-gui.exe` и `puptrw.exe` в один тихий `puptr.exe` без окна консоли (портативный архив стал легче на ~7–8 МБ). Первый двойной клик запускает программу в трее, повторный — открывает Настройки; CLI-команды (`translate`, `detect`, `update`, `settings`) продолжают работать в терминале. При обновлении старые `puptrw.exe` и `puptr-gui.exe` удаляются автоматически.
+- **Перевод круговым жестом мыши (выключен по умолчанию)** — включается в **Настройки → Общее и языки → Поведение → Перевод круговым жестом мыши**: выделите текст мышью, отпустите кнопку и в течение 6 секунд нарисуйте курсором круг в любую сторону — перевод появится в облачке без клавиатуры и без перезаписи исходного текста.
+
 ## [0.2.3] — 2026-12-27
 
 ### UX & UI (Windows 11)
