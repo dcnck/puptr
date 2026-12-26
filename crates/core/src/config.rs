@@ -768,6 +768,11 @@ impl Config {
 
     /// То же, но в конкретный путь — для регрессий без живого конфига.
     pub fn save_merged_to(&self, base: &Self, path: &Path) -> Result<()> {
+        self.save_merged_returning(base, path).map(|_| ())
+    }
+
+    /// То же, но возвращает окончательно сохранённую конфигурацию (после слияния с диском).
+    pub fn save_merged_returning(&self, base: &Self, path: &Path) -> Result<Self> {
         // Ошибку разбора не превращаем в значения по умолчанию: иначе
         // сохранение затрёт файл, который пользователь ещё правит. Если файла
         // нет (удалили при открытом окне), отправной точкой служит снимок.
@@ -777,7 +782,8 @@ impl Config {
             base.clone()
         };
         merged.merge_changes_from(self, base);
-        merged.save_to(path)
+        merged.save_to(path)?;
+        Ok(merged)
     }
 
     /// Перенести в `self` только поля, отличающиеся от `base`.

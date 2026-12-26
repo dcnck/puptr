@@ -1219,8 +1219,16 @@ impl DesktopApp {
         if !self.cli_no_auto_insert {
             self.no_auto_insert = !new_config.desktop.auto_insert;
         }
+        if self.no_auto_insert {
+            if let Some(pending) = self.pending.as_mut() {
+                pending.auto_insert = false;
+            }
+        }
         let ui_lang = UiLang::from_config(&new_config.desktop.ui_lang);
         if let Some(win) = window {
+            if self.no_auto_insert {
+                win.set_pending_insert_watch(false);
+            }
             win.set_tray_tooltip(&tray_tooltip_localized(
                 ui_lang,
                 &self.hotkey_display,
@@ -1260,6 +1268,13 @@ impl DesktopApp {
     fn disarm_circle_gesture(&mut self, window: &OverlayWindow) {
         self.circle_gesture.disarm();
         window.set_gesture_armed(false);
+    }
+
+    fn cancel_pending_auto_insert(&mut self, window: &OverlayWindow) {
+        if let Some(pending) = self.pending.as_mut() {
+            pending.auto_insert = false;
+        }
+        window.set_pending_insert_watch(false);
     }
 
     fn on_event(&mut self, window: &OverlayWindow, event: OverlayEvent) {
@@ -1364,9 +1379,19 @@ impl DesktopApp {
                 let base = self.config.clone();
                 let mut edited = base.clone();
                 edited.desktop.auto_insert = auto_insert;
-                if edited.save_merged_to(&base, &path).is_ok() {
-                    self.config = edited;
+                if let Ok(merged) = edited.save_merged_returning(&base, &path) {
+                    self.detector = build_detector(&merged);
+                    self.system_light = is_system_light_theme();
+                    self.theme = Theme::load_with_system(&merged.general.theme, self.system_light);
+                    self.languages = enabled_languages_list(&merged);
+                    if !self.cli_no_auto_insert {
+                        self.no_auto_insert = !merged.desktop.auto_insert;
+                    }
+                    self.config = merged;
                     self.config_mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                }
+                if self.no_auto_insert {
+                    self.cancel_pending_auto_insert(window);
                 }
                 window.set_tray_tooltip(&tray_tooltip_localized(
                     self.ui_lang(),
@@ -1533,8 +1558,20 @@ impl DesktopApp {
             OverlayMode::PickRead => edited.general.read_lang = code.to_string(),
             OverlayMode::Translate | OverlayMode::SelectionBadge => return Ok(()),
         }
-        edited.save_merged_to(&base, path)?;
-        self.config = edited;
+        let merged = edited.save_merged_returning(&base, path)?;
+        self.detector = build_detector(&merged);
+        self.system_light = is_system_light_theme();
+        self.theme = Theme::load_with_system(&merged.general.theme, self.system_light);
+        self.languages = enabled_languages_list(&merged);
+        if !self.cli_no_auto_insert {
+            self.no_auto_insert = !merged.desktop.auto_insert;
+        }
+        if self.no_auto_insert {
+            if let Some(pending) = self.pending.as_mut() {
+                pending.auto_insert = false;
+            }
+        }
+        self.config = merged;
         self.config_mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok();
         self.last_insert = None;
         Ok(())
@@ -1580,7 +1617,9 @@ impl DesktopApp {
         self.source_code = None;
         self.engine.clear();
         self.pending = None;
+        self.pending_ocr = None;
         self.menu = MenuKind::None;
+        window.set_pending_insert_watch(false);
         self.hover = None;
         self.hover_chip = false;
         self.hover_copy = false;
@@ -1669,6 +1708,7 @@ impl DesktopApp {
                         self.source_code = last.source.clone();
                         self.engine = last.engine.clone();
                         self.pending = None;
+                        self.pending_ocr = None;
                         self.menu = MenuKind::None;
                         self.hover = None;
                         self.hover_chip = false;
@@ -1677,7 +1717,7 @@ impl DesktopApp {
                         self.copy_enabled = true;
                         self.source_enabled = engine_menu_items(&self.config).len() > 1;
                         self.copied_flash = false;
-                        self.requested_engine = Some(last.engine.clone());
+                        self.requested_engine = None;
                         self.llm_connection_override = None;
                         self.status_hint = None;
                         self.menu_scroll = 0;
@@ -1894,16 +1934,18 @@ impl DesktopApp {
     ) {
         self.mode = OverlayMode::Translate;
         self.tone = ViewTone::Loading;
+        self.pending_ocr = None;
         self.original = text;
         self.original_hash = hash;
         self.translated = self.ui_lang().translating().into();
         self.target = target;
         self.source_code = source;
-        self.requested_engine = engine_override
-            .clone()
-            .or_else(|| self.config.engine.order.first().cloned());
+        self.requested_engine = engine_override.clone();
         self.llm_connection_override = llm_connection_override.clone();
-        self.engine = self.requested_engine.clone().unwrap_or_default();
+        self.engine = engine_override
+            .clone()
+            .or_else(|| self.config.engine.order.first().cloned())
+            .unwrap_or_default();
         self.menu = MenuKind::None;
         self.hover = None;
         self.hover_chip = false;
@@ -1929,6 +1971,7 @@ impl DesktopApp {
             auto_insert,
             expected_window,
         });
+        window.set_pending_insert_watch(auto_insert);
 
         if auto_insert {
             // При автовставке не показываем облачко «Перевод…», чтобы не перекрывать поле ввода.
@@ -2019,6 +2062,8 @@ impl DesktopApp {
                 continue;
             }
             let pending = self.pending.take().unwrap();
+            window.set_pending_insert_watch(false);
+            self.refresh_config(Some(window));
 
             match update.result {
                 Ok(TranslationOutput {
@@ -2027,17 +2072,16 @@ impl DesktopApp {
                     fallback_from,
                 }) => {
                     let lang = self.ui_lang();
+                    let allow_auto = pending.auto_insert && !self.no_auto_insert;
                     self.log_diag(&format!(
-                        "translate: ok engine={engine} out_chars={} auto_insert={} fallback={}",
+                        "translate: ok engine={engine} out_chars={} auto_insert={allow_auto} fallback={}",
                         translated.chars().count(),
-                        pending.auto_insert,
                         fallback_from.is_some()
                     ));
                     let mut fallback_notice: Option<String> = fallback_from
                         .as_ref()
                         .map(|(primary, reason)| lang.fallback_notice(primary, reason, &engine));
-                    let mut copied_on_decline = false;
-                    if pending.auto_insert {
+                    if allow_auto {
                         if let Some(expected_window) = pending.expected_window {
                             match guarded_insert_reason(
                                 &self.platform,
@@ -2061,19 +2105,15 @@ impl DesktopApp {
                                 }
                                 Ok(InsertOutcome::Declined(reason)) => {
                                     self.log_diag(&format!("insert: declined={reason}"));
-                                    copied_on_decline =
-                                        Platform::clipboard_set(&self.platform, &translated)
-                                            .is_ok();
+                                    // Не перезаписываем буфер при отказе автовставки —
+                                    // пользователь мог скопировать что-то важное параллельно.
                                     fallback_notice =
-                                        Some(lang.auto_insert_declined(reason, copied_on_decline));
+                                        Some(lang.auto_insert_declined(reason, false));
                                 }
                                 Err(err) => {
                                     self.log_diag(&format!("insert: paste_err={err}"));
-                                    copied_on_decline =
-                                        Platform::clipboard_set(&self.platform, &translated)
-                                            .is_ok();
                                     fallback_notice =
-                                        Some(lang.auto_insert_declined("paste", copied_on_decline));
+                                        Some(lang.auto_insert_declined("paste", false));
                                 }
                             }
                         }
@@ -2084,7 +2124,7 @@ impl DesktopApp {
                     self.copy_enabled = true;
                     self.source_enabled =
                         !self.original.is_empty() && engine_menu_items(&self.config).len() > 1;
-                    self.copied_flash = copied_on_decline;
+                    self.copied_flash = false;
                     self.tone = if fallback_notice.is_some() {
                         ViewTone::Notice
                     } else {
@@ -2297,6 +2337,7 @@ impl DesktopApp {
     }
 
     fn on_key_down(&mut self, window: &OverlayWindow, key: OverlayKey) {
+        self.cancel_pending_auto_insert(window);
         if self.menu == MenuKind::None {
             if key == OverlayKey::Escape {
                 self.hide_popup(window);
@@ -2446,6 +2487,7 @@ impl DesktopApp {
         self.mode = OverlayMode::Translate;
         self.tone = ViewTone::Normal;
         self.pending = None;
+        self.pending_ocr = None;
         self.menu = MenuKind::None;
         self.hover = None;
         self.hover_chip = false;
@@ -2459,6 +2501,7 @@ impl DesktopApp {
         self.status_hint = None;
         self.text_scroll = 0;
         self.search.clear();
+        window.set_pending_insert_watch(false);
         window.set_badge_visible(false);
         window.kill_timer();
         window.hide();
@@ -2471,6 +2514,7 @@ impl DesktopApp {
             self.mouse_down_snapshot = None;
             return;
         }
+        self.cancel_pending_auto_insert(window);
         if window.is_visible() {
             self.hide_popup(window);
         }
@@ -2484,6 +2528,7 @@ impl DesktopApp {
     }
 
     fn on_mouse_select(&mut self, window: &OverlayWindow, x: i32, y: i32) {
+        self.cancel_pending_auto_insert(window);
         if !self.config.desktop.selection_icon && !self.config.desktop.circle_gesture {
             return;
         }
@@ -3559,5 +3604,57 @@ mod tests {
         assert_eq!(tracker.armed_hwnd(), 0);
         let pts = sample_ellipse(240.0, 200.0, 40.0, 40.0, 24, true);
         assert!(!feed_circle_points(&mut tracker, &pts, late, 25));
+    }
+
+    #[test]
+    fn apply_picked_language_preserves_concurrent_disk_edits_in_memory() {
+        let dir = std::env::temp_dir().join(format!("puptr-merge-mem-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+
+        let mut initial = Config::default();
+        initial.general.compose_lang = "en".into();
+        initial.general.read_lang = "ru".into();
+        initial.desktop.auto_insert = true;
+        initial.save_to(&path).unwrap();
+
+        let (tx, rx) = mpsc::channel();
+        let wake = OverlayWindow::new(None, None).unwrap();
+        let worker = Worker::start(wake.wake_handle(), tx);
+        let mut app = DesktopApp::new(
+            "Alt+X".into(),
+            "Ctrl+Alt+C".into(),
+            false,
+            false,
+            false,
+            false,
+            worker,
+            rx,
+        )
+        .unwrap();
+        app.config = initial.clone();
+
+        // Внешняя правка меняет auto_insert и read_lang на диске.
+        let mut external = initial;
+        external.desktop.auto_insert = false;
+        external.general.read_lang = "fr".into();
+        external.save_to(&path).unwrap();
+
+        // В трее меняем только compose_lang = de.
+        app.apply_picked_language(&path, OverlayMode::PickCompose, "de")
+            .unwrap();
+
+        assert_eq!(app.config.general.compose_lang, "de");
+        assert_eq!(app.config.general.read_lang, "fr");
+        assert!(!app.config.desktop.auto_insert);
+        assert!(app.no_auto_insert);
+
+        let disk = Config::load_from(&path).unwrap();
+        assert_eq!(disk.general.compose_lang, "de");
+        assert_eq!(disk.general.read_lang, "fr");
+        assert!(!disk.desktop.auto_insert);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

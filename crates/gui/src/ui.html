@@ -1379,6 +1379,7 @@ let pendingRpc = new Map();
 let rpcSeq = 1;
 let activeHotkey = null;
 let capturedCombo = null;
+let hkProbeSeq = 0;
 let editingConnId = null;
 let connTestResults = {};
 let langStatusFilter = 'all'; // 'all' | 'installed' | 'available'
@@ -1766,7 +1767,7 @@ function renderEngine() {
     row.innerHTML = `<div class="row-info">
         <div class="row-title">${escapeHtml(c.label)} ${active ? `<span class="badge ok" style="margin-left:6px;">${escapeHtml(t.badge_active)}</span>` : ''}</div>
         <div class="row-desc">${escapeHtml(c.model || t.model_unset)} · ${escapeHtml(c.provider)} · ${keyBadge}</div>
-        ${testHtml}
+        <div class="conn-test-slot">${testHtml}</div>
       </div>
       <div class="btn-row">
         ${active ? '' : `<button class="btn" data-act="activate">${escapeHtml(t.btn_select)}</button>`}
@@ -1780,15 +1781,22 @@ function renderEngine() {
     });
     row.querySelector('[data-act="test"]').addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
+      const cur = dict();
+      const slot = row.querySelector('.conn-test-slot');
       btn.disabled = true;
-      btn.textContent = t.btn_testing;
+      btn.textContent = cur.btn_testing;
       try {
         const res = await rpc('test_connection', { id: c.id });
-        connTestResults[c.id] = { ok: true, text: t.test_ok(res.ms, res.translated) };
+        connTestResults[c.id] = { ok: true, text: cur.test_ok(res.ms, res.translated) };
       } catch (e) {
-        connTestResults[c.id] = { ok: false, text: t.test_err(e.message) };
+        connTestResults[c.id] = { ok: false, text: cur.test_err(e.message) };
       } finally {
-        renderEngine();
+        btn.disabled = false;
+        btn.textContent = dict().btn_test;
+        const result = connTestResults[c.id];
+        if (slot && result) {
+          slot.innerHTML = `<div class="test-result ${result.ok ? 'ok' : 'err'}">${escapeHtml(result.text)}</div>`;
+        }
       }
     });
     row.querySelector('[data-act="edit"]').addEventListener('click', () => openConnModal(c));
@@ -1869,6 +1877,18 @@ function escapeHtml(s) {
 
 async function saveGeneral() {
   try {
+    const base = STATE ? {
+      native_lang: STATE.general.native_lang,
+      compose_lang: STATE.general.compose_lang,
+      read_lang: STATE.general.read_lang,
+      theme: STATE.general.theme,
+      hints: !!STATE.general.hints,
+      enabled_languages: [...STATE.general.enabled_languages],
+      auto_insert: !!STATE.desktop.auto_insert,
+      selection_icon: !!STATE.desktop.selection_icon,
+      circle_gesture: !!STATE.desktop.circle_gesture,
+      ui_lang: STATE.desktop.ui_lang || 'auto',
+    } : null;
     await rpc('save_general', {
       native_lang: document.getElementById('nativeLang').value || STATE.general.native_lang,
       compose_lang: document.getElementById('composeLang').value || STATE.general.compose_lang,
@@ -1880,10 +1900,14 @@ async function saveGeneral() {
       selection_icon: document.getElementById('selectionIcon').checked,
       circle_gesture: document.getElementById('circleGesture').checked,
       ui_lang: document.getElementById('uiLang').value || 'auto',
+      base,
     });
     await reloadState();
     toast(dict().toast_saved);
-  } catch (e) { toast(e.message, true); }
+  } catch (e) {
+    toast(e.message, true);
+    await reloadState().catch(() => {});
+  }
 }
 
 async function saveEngine() {
@@ -2138,14 +2162,20 @@ document.getElementById('testLtBtn').addEventListener('click', async (ev) => {
   btn.disabled = true;
   btn.textContent = t.btn_testing;
   try {
-    const res = await rpc('test_libretranslate', { url: document.getElementById('ltUrl').value.trim() });
+    const res = await rpc('test_libretranslate', {
+      url: document.getElementById('ltUrl').value.trim(),
+      api_key: document.getElementById('ltKey').value.trim() || null,
+    });
     ltTestResult = { ok: true, text: t.test_ok(res.ms, res.translated) };
   } catch (e) {
     ltTestResult = { ok: false, text: t.test_err(e.message) };
   } finally {
     btn.disabled = false;
-    btn.textContent = t.btn_test;
-    renderOffline();
+    btn.textContent = dict().btn_test;
+    const ltRes = document.getElementById('ltTestResult');
+    if (ltRes && ltTestResult) {
+      ltRes.innerHTML = `<div class="test-result ${ltTestResult.ok ? 'ok' : 'err'}">${escapeHtml(ltTestResult.text)}</div>`;
+    }
   }
 });
 document.getElementById('openDictsBtn').addEventListener('click', () => {
@@ -2164,6 +2194,7 @@ document.getElementById('resetHotkeysBtn').addEventListener('click', async () =>
 
 function openHotkeyModal(hk, displayLabel) {
   const t = dict();
+  hkProbeSeq++;
   activeHotkey = hk;
   capturedCombo = null;
   document.getElementById('hkModalTitle').textContent = `${t.hk_modal_prefix}: ${displayLabel}`;
@@ -2174,7 +2205,9 @@ function openHotkeyModal(hk, displayLabel) {
   document.getElementById('hotkeyModal').classList.add('open');
 }
 function closeHotkeyModal() {
+  hkProbeSeq++;
   activeHotkey = null;
+  capturedCombo = null;
   document.getElementById('hotkeyModal').classList.remove('open');
 }
 document.getElementById('hkCancelBtn').addEventListener('click', closeHotkeyModal);
@@ -2230,13 +2263,18 @@ window.addEventListener('keydown', async (e) => {
   }
   parts.push(key);
   const combo = parts.join('+');
+  const seq = ++hkProbeSeq;
+  capturedCombo = null;
+  document.getElementById('hkSaveBtn').disabled = true;
   document.getElementById('hkCaptureText').textContent = combo;
   try {
     const probe = await rpc('probe_hotkey', { id: activeHotkey.id, combo });
+    if (seq !== hkProbeSeq || !activeHotkey) return;
     capturedCombo = probe.valid ? probe.formatted : null;
     document.getElementById('hkProbeStatus').innerHTML = `<span class="badge ${probe.kind}">${escapeHtml(probe.status)}</span>`;
     document.getElementById('hkSaveBtn').disabled = !probe.valid;
   } catch (err) {
+    if (seq !== hkProbeSeq || !activeHotkey) return;
     capturedCombo = null;
     document.getElementById('hkProbeStatus').textContent = err.message;
     document.getElementById('hkSaveBtn').disabled = true;

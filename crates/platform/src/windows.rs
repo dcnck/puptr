@@ -1413,6 +1413,7 @@ pub struct OverlayWindow {
     mouse_hook: Cell<HHOOK>,
     selection_watch: Cell<bool>,
     popup_visible: Cell<bool>,
+    pending_insert_watch: Cell<bool>,
 }
 
 static DPI_ONCE: Once = Once::new();
@@ -1421,6 +1422,7 @@ static TASKBAR_CREATED_MSG: AtomicU32 = AtomicU32::new(0);
 static MOUSE_WATCH_HWND: AtomicIsize = AtomicIsize::new(0);
 static MOUSE_SELECTION_WATCH: AtomicBool = AtomicBool::new(false);
 static MOUSE_POPUP_VISIBLE: AtomicBool = AtomicBool::new(false);
+static MOUSE_PENDING_INSERT: AtomicBool = AtomicBool::new(false);
 static MOUSE_BADGE_VISIBLE: AtomicBool = AtomicBool::new(false);
 static MOUSE_GESTURE_ARMED: AtomicBool = AtomicBool::new(false);
 static MOUSE_LAST_MOVE_X: AtomicI32 = AtomicI32::new(i32::MIN);
@@ -1764,6 +1766,7 @@ impl OverlayWindow {
             mouse_hook: Cell::new(null_mut()),
             selection_watch: Cell::new(false),
             popup_visible: Cell::new(false),
+            pending_insert_watch: Cell::new(false),
         };
 
         let mut warnings = Vec::new();
@@ -2151,13 +2154,21 @@ impl OverlayWindow {
         self.sync_mouse_hook();
     }
 
+    /// Включить или выключить отслеживание кликов мыши на время ожидания автовставки.
+    pub fn set_pending_insert_watch(&self, active: bool) {
+        self.pending_insert_watch.set(active);
+        self.sync_mouse_hook();
+    }
+
     fn sync_mouse_hook(&self) {
         let selection = self.selection_watch.get();
         let visible = self.popup_visible.get();
+        let pending_insert = self.pending_insert_watch.get();
         MOUSE_SELECTION_WATCH.store(selection, Ordering::Relaxed);
         MOUSE_POPUP_VISIBLE.store(visible, Ordering::Relaxed);
+        MOUSE_PENDING_INSERT.store(pending_insert, Ordering::Relaxed);
         let current = self.mouse_hook.get();
-        if selection || visible {
+        if selection || visible || pending_insert {
             if !current.is_null() {
                 return;
             }
@@ -2178,6 +2189,7 @@ impl OverlayWindow {
             MOUSE_WATCH_HWND.store(0, Ordering::Release);
             MOUSE_SELECTION_WATCH.store(false, Ordering::Relaxed);
             MOUSE_POPUP_VISIBLE.store(false, Ordering::Relaxed);
+            MOUSE_PENDING_INSERT.store(false, Ordering::Relaxed);
             MOUSE_BADGE_VISIBLE.store(false, Ordering::Relaxed);
             MOUSE_GESTURE_ARMED.store(false, Ordering::Relaxed);
             MOUSE_LAST_MOVE_X.store(i32::MIN, Ordering::Relaxed);
@@ -2460,6 +2472,7 @@ impl Drop for OverlayWindow {
     fn drop(&mut self) {
         self.selection_watch.set(false);
         self.popup_visible.set(false);
+        self.pending_insert_watch.set(false);
         self.sync_mouse_hook();
         if let Some(state) = self.tray.borrow_mut().take() {
             // SAFETY: убираем иконку из области уведомлений до уничтожения tray_hwnd.
@@ -2777,6 +2790,7 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                 let msg = wparam as u32;
                 let selection_watch = MOUSE_SELECTION_WATCH.load(Ordering::Relaxed);
                 let popup_visible = MOUSE_POPUP_VISIBLE.load(Ordering::Relaxed);
+                let pending_insert = MOUSE_PENDING_INSERT.load(Ordering::Relaxed);
                 let badge_visible = MOUSE_BADGE_VISIBLE.load(Ordering::Relaxed);
                 let gesture_armed = MOUSE_GESTURE_ARMED.load(Ordering::Relaxed);
                 match msg {
@@ -2819,7 +2833,7 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                             MOUSE_DOWN_IS_DBL.store(is_dbl, Ordering::Relaxed);
                             MOUSE_DOWN_ACTIVE.store(true, Ordering::Relaxed);
                         }
-                        if selection_watch || popup_visible {
+                        if selection_watch || popup_visible || pending_insert {
                             // SAFETY: PostMessageW не блокирует хук.
                             unsafe {
                                 PostMessageW(
@@ -2856,7 +2870,7 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                         }
                     }
                     WM_RBUTTONDOWN | WM_MBUTTONDOWN
-                        if popup_visible || badge_visible || gesture_armed =>
+                        if popup_visible || badge_visible || gesture_armed || pending_insert =>
                     {
                         // SAFETY: PostMessageW позволяет закрыть облачко/значок или сбросить ожидание жеста.
                         unsafe {

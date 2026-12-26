@@ -4,7 +4,7 @@
 //! `cargo clippy --workspace` и `cargo test --workspace` на Linux не тянули GUI-стек.
 
 #[cfg(not(windows))]
-pub fn run() -> anyhow::Result<()> {
+pub fn run() -> Result<(), &'static str> {
     Ok(())
 }
 
@@ -396,14 +396,22 @@ mod win_app {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(str::to_string);
+                let api_key = payload
+                    .get("api_key")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
                 let mut cfg = Config::load_from(&cfg_path)?;
                 let saved_url = cfg.engine.libretranslate.base_url.clone();
                 if let Some(u) = url {
                     // Не отправляем сохранённый ключ из keyring на другой origin.
-                    if !puptr_core::credentials::same_origin(&saved_url, &u) {
+                    if api_key.is_some() || !puptr_core::credentials::same_origin(&saved_url, &u) {
                         cfg.engine.libretranslate.api_key_env.clear();
                     }
                     cfg.engine.libretranslate.base_url = u;
+                } else if api_key.is_some() {
+                    cfg.engine.libretranslate.api_key_env.clear();
                 }
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -411,7 +419,8 @@ mod win_app {
                 let lt = engine::libretranslate::LibreTranslate::new(
                     engine::http_client(),
                     cfg.engine.libretranslate.clone(),
-                );
+                )
+                .with_api_key_override(api_key);
                 let req = Request::new("Hello, how are you?", Lang::new("en"), Lang::new("ru"));
                 let started = std::time::Instant::now();
                 let translated = rt.block_on(lt.translate(&req))?;

@@ -15,14 +15,32 @@ use crate::error::{CoreError, Result};
 pub struct LibreTranslate {
     client: reqwest::Client,
     config: LibreTranslateSection,
+    api_key_override: Option<String>,
 }
 
 impl LibreTranslate {
     pub fn new(client: reqwest::Client, config: LibreTranslateSection) -> Self {
-        Self { client, config }
+        Self {
+            client,
+            config,
+            api_key_override: None,
+        }
+    }
+
+    pub fn with_api_key_override(mut self, key: Option<String>) -> Self {
+        self.api_key_override = key;
+        self
     }
 
     fn resolve_optional_key(&self) -> Option<String> {
+        if let Some(key) = self
+            .api_key_override
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            return Some(key.to_string());
+        }
         let name = self.config.api_key_env.trim();
         if name.is_empty() {
             return None;

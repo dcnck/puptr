@@ -205,6 +205,23 @@ pub struct HotkeyItem {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct GeneralBase {
+    pub native_lang: String,
+    pub compose_lang: String,
+    pub read_lang: String,
+    pub theme: String,
+    pub hints: bool,
+    pub enabled_languages: Vec<String>,
+    pub auto_insert: bool,
+    #[serde(default)]
+    pub selection_icon: bool,
+    #[serde(default)]
+    pub circle_gesture: bool,
+    #[serde(default = "default_ui_lang")]
+    pub ui_lang: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct GeneralPatch {
     pub native_lang: String,
     pub compose_lang: String,
@@ -219,6 +236,8 @@ pub struct GeneralPatch {
     pub circle_gesture: bool,
     #[serde(default = "default_ui_lang")]
     pub ui_lang: String,
+    #[serde(default)]
+    pub base: Option<GeneralBase>,
 }
 
 fn default_ui_lang() -> String {
@@ -702,7 +721,40 @@ pub fn save_general_to(path: &Path, patch: GeneralPatch) -> Result<()> {
         _ => "auto",
     };
 
-    let base = Config::load_from(path)?;
+    let disk = Config::load_from(path)?;
+    let mut base = disk.clone();
+    if let Some(ui_base) = patch.base {
+        let mut base_enabled: Vec<String> = ui_base
+            .enabled_languages
+            .into_iter()
+            .filter(|code| lang::languages().any(|(known, _)| known == code))
+            .collect();
+        for required in [
+            &ui_base.native_lang,
+            &ui_base.compose_lang,
+            &ui_base.read_lang,
+        ] {
+            if !base_enabled.iter().any(|item| item == required) {
+                base_enabled.push(required.clone());
+            }
+        }
+        let base_ui_lang = match ui_base.ui_lang.trim().to_ascii_lowercase().as_str() {
+            "ru" => "ru",
+            "en" => "en",
+            "uk" | "ua" => "uk",
+            _ => "auto",
+        };
+        base.general.native_lang = ui_base.native_lang;
+        base.general.compose_lang = ui_base.compose_lang;
+        base.general.read_lang = ui_base.read_lang;
+        base.general.theme = ui_base.theme;
+        base.general.hints = ui_base.hints;
+        base.general.enabled_languages = base_enabled;
+        base.desktop.auto_insert = ui_base.auto_insert;
+        base.desktop.selection_icon = ui_base.selection_icon;
+        base.desktop.circle_gesture = ui_base.circle_gesture;
+        base.desktop.ui_lang = base_ui_lang.into();
+    }
     let mut edited = base.clone();
     edited.general.native_lang = patch.native_lang;
     edited.general.compose_lang = patch.compose_lang;
@@ -740,6 +792,7 @@ pub fn save_engine_to(path: &Path, patch: EnginePatch) -> Result<()> {
         bail!("лимит токенов должен быть от 64 до 32768");
     }
 
+    let base = Config::load_from(path)?;
     let mut order = vec![patch.default.clone()];
     if !patch.fallback.is_empty()
         && patch.fallback != patch.default
@@ -747,8 +800,14 @@ pub fn save_engine_to(path: &Path, patch: EnginePatch) -> Result<()> {
     {
         order.push(patch.fallback);
     }
+    // Сохраняем дополнительные движки (индекс >= 2) из ручного engine.order,
+    // чтобы правка инструкции модели или температуры не теряла 3-й и последующие сервисы.
+    for extra in base.engine.order.iter().skip(2) {
+        if !order.contains(extra) {
+            order.push(extra.clone());
+        }
+    }
 
-    let base = Config::load_from(path)?;
     let mut edited = base.clone();
     edited.engine.default = patch.default;
     edited.engine.order = order;
@@ -1122,6 +1181,7 @@ mod tests {
                 selection_icon: true,
                 circle_gesture: true,
                 ui_lang: "uk".into(),
+                base: None,
             },
         )
         .unwrap();
@@ -1138,6 +1198,93 @@ mod tests {
         assert!(loaded.general.language_enabled("ru"));
         assert!(loaded.general.language_enabled("de"));
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_general_with_base_preserves_concurrent_disk_edits() {
+        let (dir, cfg) = temp_cfg("stale-base");
+        let mut external = Config::default();
+        external.general.native_lang = "ru".into();
+        external.general.compose_lang = "en".into();
+        external.general.read_lang = "fr".into();
+        external.desktop.auto_insert = false;
+        external.desktop.circle_gesture = true;
+        external.save_to(&cfg).unwrap();
+
+        let base_enabled = Config::default().general.enabled_languages;
+        save_general_to(
+            &cfg,
+            GeneralPatch {
+                native_lang: "ru".into(),
+                compose_lang: "en".into(),
+                read_lang: "ru".into(),
+                theme: "fluent".into(),
+                hints: true,
+                enabled_languages: base_enabled.clone(),
+                auto_insert: true,
+                selection_icon: false,
+                circle_gesture: false,
+                ui_lang: "auto".into(),
+                base: Some(GeneralBase {
+                    native_lang: "ru".into(),
+                    compose_lang: "en".into(),
+                    read_lang: "ru".into(),
+                    theme: "fluent".into(),
+                    hints: true,
+                    enabled_languages: base_enabled,
+                    auto_insert: true,
+                    selection_icon: false,
+                    circle_gesture: true,
+                    ui_lang: "auto".into(),
+                }),
+            },
+        )
+        .unwrap();
+
+        let loaded = Config::load_from(&cfg).unwrap();
+        assert!(
+            !loaded.desktop.auto_insert,
+            "внешний auto_insert=false должен сохраниться"
+        );
+        assert_eq!(
+            loaded.general.read_lang, "fr",
+            "внешний read_lang=fr должен сохраниться"
+        );
+        assert!(
+            !loaded.desktop.circle_gesture,
+            "правка из формы должна примениться"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_engine_preserves_third_fallback_engine() {
+        let (dir, cfg) = temp_cfg("engine-order");
+        let mut initial = Config::default();
+        initial.engine.default = "mozhi".into();
+        initial.engine.order = vec!["mozhi".into(), "google".into(), "libretranslate".into()];
+        initial.save_to(&cfg).unwrap();
+
+        save_engine_to(
+            &cfg,
+            EnginePatch {
+                default: "mozhi".into(),
+                fallback: "google".into(),
+                active_llm: String::new(),
+                prompt: "Translate concisely.".into(),
+                temperature: 0.2,
+                max_tokens: 1024,
+            },
+        )
+        .unwrap();
+
+        let loaded = Config::load_from(&cfg).unwrap();
+        assert_eq!(
+            loaded.engine.order,
+            vec!["mozhi", "google", "libretranslate"]
+        );
+        assert_eq!(loaded.engine.llm.prompt, "Translate concisely.");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
