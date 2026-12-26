@@ -5,8 +5,8 @@
 //! проверкой `GetClipboardSequenceNumber` и восстановлением прежнего буфера),
 //! а для терминалов защищает от случайного `SIGINT`, предлагая `Ctrl+Alt+X`.
 
-use std::collections::VecDeque;
-use std::f64::consts::PI;
+mod circle;
+
 use std::ffi::OsString;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
@@ -21,10 +21,10 @@ use puptr_core::engine::{self, Registry, Request, stardict};
 use puptr_core::lang::{self, Detector, Lang};
 use puptr_platform::windows::{
     DesktopHotkeys, Hotkey, LayeredFrame, OverlayEvent, OverlayKey, OverlayWindow,
-    SelectionCapture, SingleInstanceGuard, TrayAction, TrayMenuState, WakeHandle, app_icon_rgba,
-    autostart_enabled, build_autostart_command, find_goldendict, is_ignored_selection_target,
-    is_system_light_theme, open_file_in_editor, open_in_goldendict, parse_hotkey,
-    resolve_ui_language, set_autostart, spawn_background,
+    SelectionCapture, SingleInstanceGuard, TrayAction, TrayMenuState, WakeHandle,
+    any_input_button_or_modifier_down, app_icon_rgba, autostart_enabled, build_autostart_command,
+    find_goldendict, is_ignored_selection_target, is_system_light_theme, open_file_in_editor,
+    open_in_goldendict, parse_hotkey, resolve_ui_language, set_autostart, spawn_background,
 };
 use puptr_platform::windows_ocr::{
     self, CapturedImage, OcrOutput, capture_screen_region, read_clipboard_image,
@@ -36,196 +36,6 @@ use puptr_popup::theme::Theme;
 const LIFETIME_MS: u32 = 20_000;
 const BADGE_LIFETIME_MS: u32 = 3_500;
 const NOTICE_MS: u32 = 4_000;
-const GESTURE_ARM_TTL: Duration = Duration::from_secs(6);
-const GESTURE_STROKE_WINDOW: Duration = Duration::from_millis(2_200);
-const GESTURE_MAX_POINTS: usize = 180;
-const GESTURE_MIN_STEP_SQ: i64 = 36; // >= 6 px
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CircleOutcome {
-    Idle,
-    Expired,
-    Triggered,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct GesturePoint {
-    x: i32,
-    y: i32,
-    at: Instant,
-}
-
-#[derive(Default)]
-struct CircleGestureTracker {
-    armed_at: Option<Instant>,
-    armed_hwnd: isize,
-    points: VecDeque<GesturePoint>,
-}
-
-fn wrap_pi(mut angle: f64) -> f64 {
-    while angle > PI {
-        angle -= 2.0 * PI;
-    }
-    while angle < -PI {
-        angle += 2.0 * PI;
-    }
-    angle
-}
-
-impl CircleGestureTracker {
-    fn arm(&mut self, hwnd: isize, start: (i32, i32), now: Instant) {
-        self.armed_at = Some(now);
-        self.armed_hwnd = hwnd;
-        self.points.clear();
-        self.points.push_back(GesturePoint {
-            x: start.0,
-            y: start.1,
-            at: now,
-        });
-    }
-
-    fn disarm(&mut self) {
-        self.armed_at = None;
-        self.armed_hwnd = 0;
-        self.points.clear();
-    }
-
-    fn armed_hwnd(&self) -> isize {
-        self.armed_hwnd
-    }
-
-    fn push_point(&mut self, x: i32, y: i32, now: Instant) -> CircleOutcome {
-        let Some(armed_at) = self.armed_at else {
-            return CircleOutcome::Idle;
-        };
-        if now.duration_since(armed_at) > GESTURE_ARM_TTL {
-            self.disarm();
-            return CircleOutcome::Expired;
-        }
-
-        while let Some(front) = self.points.front() {
-            if now.duration_since(front.at) > GESTURE_STROKE_WINDOW {
-                self.points.pop_front();
-            } else {
-                break;
-            }
-        }
-
-        if let Some(last) = self.points.back() {
-            let dx = x - last.x;
-            let dy = y - last.y;
-            if (dx as i64 * dx as i64 + dy as i64 * dy as i64) < GESTURE_MIN_STEP_SQ {
-                return CircleOutcome::Idle;
-            }
-        }
-
-        if self.points.len() >= GESTURE_MAX_POINTS {
-            self.points.pop_front();
-        }
-        self.points.push_back(GesturePoint { x, y, at: now });
-
-        if self.detect_circle() {
-            return CircleOutcome::Triggered;
-        }
-        CircleOutcome::Idle
-    }
-
-    fn detect_circle(&self) -> bool {
-        let len = self.points.len();
-        if len < 10 {
-            return false;
-        }
-        // Перебираем хвосты траектории, чтобы прямой подвод от выделенного текста
-        // не мешал распознать нарисованный следом круг или овал.
-        let max_start = len - 10;
-        for start in (0..=max_start).step_by(2) {
-            if self.matches_circle_slice(start) {
-                return true;
-            }
-        }
-        if max_start % 2 == 1 && self.matches_circle_slice(max_start) {
-            return true;
-        }
-        false
-    }
-
-    fn matches_circle_slice(&self, start: usize) -> bool {
-        let count = self.points.len() - start;
-        if count < 10 {
-            return false;
-        }
-
-        let first = self.points[start];
-        let last = self.points[self.points.len() - 1];
-        let mut min_x = first.x as f64;
-        let mut max_x = first.x as f64;
-        let mut min_y = first.y as f64;
-        let mut max_y = first.y as f64;
-        let mut path_len = 0.0f64;
-
-        let mut prev = first;
-        for i in (start + 1)..self.points.len() {
-            let p = self.points[i];
-            let px = p.x as f64;
-            let py = p.y as f64;
-            min_x = min_x.min(px);
-            max_x = max_x.max(px);
-            min_y = min_y.min(py);
-            max_y = max_y.max(py);
-            path_len += (px - prev.x as f64).hypot(py - prev.y as f64);
-            prev = p;
-        }
-
-        let bw = max_x - min_x;
-        let bh = max_y - min_y;
-        if !(28.0..=420.0).contains(&bw) || !(28.0..=420.0).contains(&bh) {
-            return false;
-        }
-        let min_dim = bw.min(bh);
-        let max_dim = bw.max(bh);
-        if min_dim / max_dim < 0.30 || path_len < 95.0 {
-            return false;
-        }
-
-        let cx = (min_x + max_x) * 0.5;
-        let cy = (min_y + max_y) * 0.5;
-        let min_radius = 0.22 * min_dim;
-        let mut outside_count = 0usize;
-        let mut net_angle = 0.0f64;
-        let mut abs_angle = 0.0f64;
-        let mut prev_theta: Option<f64> = None;
-
-        for i in start..self.points.len() {
-            let p = self.points[i];
-            let rx = p.x as f64 - cx;
-            let ry = p.y as f64 - cy;
-            if rx.hypot(ry) >= min_radius {
-                outside_count += 1;
-            }
-            let theta = ry.atan2(rx);
-            if let Some(prev_t) = prev_theta {
-                let dtheta = wrap_pi(theta - prev_t);
-                net_angle += dtheta;
-                abs_angle += dtheta.abs();
-            }
-            prev_theta = Some(theta);
-        }
-
-        if outside_count * 4 < count * 3 {
-            return false;
-        }
-        if abs_angle <= f64::EPSILON {
-            return false;
-        }
-        let net_abs = net_angle.abs();
-        if net_abs < 5.15 || net_abs / abs_angle < 0.72 {
-            return false;
-        }
-
-        let closure = (last.x as f64 - first.x as f64).hypot(last.y as f64 - first.y as f64);
-        closure <= 0.78 * max_dim
-    }
-}
 const EMPTY_MS: u32 = 3_000;
 const COPIED_BADGE_MS: u32 = 1_300;
 const CONFIG_POLL_MS: u32 = 1_500;
@@ -1033,7 +843,7 @@ struct DesktopApp {
     chip_enabled: bool,
     mouse_down_snapshot: Option<(isize, (i32, i32, i32, i32))>,
     badge_hovered: bool,
-    circle_gesture: CircleGestureTracker,
+    circle_gesture: Option<(WindowIdentity, circle::CircleGesture)>,
 }
 
 impl DesktopApp {
@@ -1117,7 +927,7 @@ impl DesktopApp {
             chip_enabled: false,
             mouse_down_snapshot: None,
             badge_hovered: false,
-            circle_gesture: CircleGestureTracker::default(),
+            circle_gesture: None,
         })
     }
 
@@ -1266,7 +1076,7 @@ impl DesktopApp {
     }
 
     fn disarm_circle_gesture(&mut self, window: &OverlayWindow) {
-        self.circle_gesture.disarm();
+        self.circle_gesture = None;
         window.set_gesture_armed(false);
     }
 
@@ -1303,8 +1113,14 @@ impl DesktopApp {
                 self.disarm_circle_gesture(window);
                 self.on_ocr_hotkey(window);
             }
-            OverlayEvent::TrayClick { right: false } => self.open_settings(window),
-            OverlayEvent::TrayClick { right: true } => self.on_tray_click(window),
+            OverlayEvent::TrayClick { right: false } => {
+                self.disarm_circle_gesture(window);
+                self.open_settings(window);
+            }
+            OverlayEvent::TrayClick { right: true } => {
+                self.disarm_circle_gesture(window);
+                self.on_tray_click(window);
+            }
             OverlayEvent::UserSignal => self.on_user_signal(window),
             OverlayEvent::Click { x, y, right } => self.on_click(window, x, y, right),
             OverlayEvent::Move { x, y } => self.on_move(window, x, y),
@@ -1337,8 +1153,8 @@ impl DesktopApp {
                 }
             }
             OverlayEvent::MouseDown { x, y } => self.on_mouse_down(window, x, y),
-            OverlayEvent::MouseSelect { x, y } => self.on_mouse_select(window, x, y),
-            OverlayEvent::MouseMove { x, y } => self.on_mouse_move(window, x, y),
+            OverlayEvent::MouseSelect { x, y, time } => self.on_mouse_select(window, x, y, time),
+            OverlayEvent::MouseMove { x, y, time } => self.on_mouse_move(window, x, y, time),
             OverlayEvent::MouseDismiss => {
                 self.disarm_circle_gesture(window);
                 if self.mode == OverlayMode::SelectionBadge && window.is_visible() {
@@ -1644,10 +1460,15 @@ impl DesktopApp {
     }
 
     fn on_hotkey(&mut self, window: &OverlayWindow) {
-        self.translate_selection(window, false);
+        self.translate_selection(window, false, None);
     }
 
-    fn translate_selection(&mut self, window: &OverlayWindow, force_bubble: bool) {
+    fn translate_selection(
+        &mut self,
+        window: &OverlayWindow,
+        force_bubble: bool,
+        expected_window: Option<WindowIdentity>,
+    ) {
         self.refresh_config(Some(window));
         let (cursor, bounds) = self.current_cursor_and_bounds();
 
@@ -1679,6 +1500,11 @@ impl DesktopApp {
                 text,
                 window: target_window,
             } => {
+                if let Some(expected) = expected_window {
+                    if text.trim().is_empty() || target_window.as_ref() != Some(&expected) {
+                        return;
+                    }
+                }
                 self.log_diag(&format!(
                     "capture: chars={} window_confirmed={} force_bubble={force_bubble}",
                     text.chars().count(),
@@ -2527,8 +2353,12 @@ impl DesktopApp {
             .map(|info| (info.hwnd, info.rect));
     }
 
-    fn on_mouse_select(&mut self, window: &OverlayWindow, x: i32, y: i32) {
+    fn on_mouse_select(&mut self, window: &OverlayWindow, x: i32, y: i32, time: u32) {
+        let had_pending_insert = self.pending.as_ref().is_some_and(|p| p.auto_insert);
         self.cancel_pending_auto_insert(window);
+        if had_pending_insert || self.pending_ocr.is_some() || self.menu != MenuKind::None {
+            return;
+        }
         if !self.config.desktop.selection_icon && !self.config.desktop.circle_gesture {
             return;
         }
@@ -2555,8 +2385,13 @@ impl DesktopApp {
         }
 
         if self.config.desktop.circle_gesture {
-            self.circle_gesture.arm(info.hwnd, (x, y), Instant::now());
-            window.set_gesture_armed(true);
+            if let Some(win_id) = Platform::active_window(&self.platform) {
+                let scale = self.platform.monitor_dpi_scale(Some((x, y)));
+                self.circle_gesture = Some((win_id, circle::CircleGesture::new(x, y, time, scale)));
+                window.arm_gesture(time);
+            } else {
+                self.disarm_circle_gesture(window);
+            }
         }
         if !self.config.desktop.selection_icon {
             return;
@@ -2579,30 +2414,47 @@ impl DesktopApp {
         window.set_timer(BADGE_LIFETIME_MS);
     }
 
-    fn on_mouse_move(&mut self, window: &OverlayWindow, x: i32, y: i32) {
+    fn on_mouse_move(&mut self, window: &OverlayWindow, x: i32, y: i32, time: u32) {
         if !self.config.desktop.circle_gesture {
             self.disarm_circle_gesture(window);
             return;
         }
-        match self.circle_gesture.push_point(x, y, Instant::now()) {
-            CircleOutcome::Idle => {}
-            CircleOutcome::Expired => {
+        let outcome = self
+            .circle_gesture
+            .as_mut()
+            .map(|(_, gesture)| gesture.sample(x, y, time));
+        let Some(outcome) = outcome else {
+            window.set_gesture_armed(false);
+            return;
+        };
+        match outcome {
+            circle::Outcome::Continue => {}
+            circle::Outcome::Expired => self.disarm_circle_gesture(window),
+            circle::Outcome::Matched => {
                 window.set_gesture_armed(false);
-            }
-            CircleOutcome::Triggered => {
-                let armed_hwnd = self.circle_gesture.armed_hwnd();
-                self.disarm_circle_gesture(window);
-                let Some(info) = self.platform.foreground_window_info() else {
+                let Some((expected_window, _)) = self.circle_gesture.take() else {
                     return;
                 };
-                if info.hwnd != armed_hwnd {
+                self.refresh_config(Some(window));
+                if !self.config.desktop.circle_gesture
+                    || self.pending_ocr.is_some()
+                    || self.menu != MenuKind::None
+                    || (window.is_visible() && self.mode != OverlayMode::SelectionBadge)
+                {
+                    return;
+                }
+                if Platform::active_window(&self.platform).as_ref() != Some(&expected_window) {
+                    return;
+                }
+                if any_input_button_or_modifier_down() {
+                    self.log_diag("gesture: skipped while input button or modifier held");
                     return;
                 }
                 if self.mode == OverlayMode::SelectionBadge && window.is_visible() {
                     self.hide_popup(window);
                 }
                 self.log_diag("gesture: circle triggered");
-                self.translate_selection(window, true);
+                self.translate_selection(window, true, Some(expected_window));
             }
         }
     }
@@ -3499,14 +3351,14 @@ mod tests {
     }
 
     fn feed_circle_points(
-        tracker: &mut CircleGestureTracker,
+        gesture: &mut circle::CircleGesture,
         pts: &[(i32, i32)],
-        start_time: Instant,
-        step_ms: u64,
+        start_time: u32,
+        step_ms: u32,
     ) -> bool {
         for (i, &(x, y)) in pts.iter().enumerate() {
-            let t = start_time + Duration::from_millis((i as u64 + 1) * step_ms);
-            if tracker.push_point(x, y, t) == CircleOutcome::Triggered {
+            let t = start_time.wrapping_add((i as u32 + 1) * step_ms);
+            if gesture.sample(x, y, t) == circle::Outcome::Matched {
                 return true;
             }
         }
@@ -3524,7 +3376,7 @@ mod tests {
         let sign = if cw { 1.0 } else { -1.0 };
         (0..=steps)
             .map(|i| {
-                let a = sign * (i as f64 / steps as f64) * 2.0 * PI;
+                let a = sign * (i as f64 / steps as f64) * std::f64::consts::TAU;
                 (
                     (cx + rx * a.cos()).round() as i32,
                     (cy + ry * a.sin()).round() as i32,
@@ -3535,46 +3387,36 @@ mod tests {
 
     #[test]
     fn circle_gesture_triggers_on_clockwise_circle() {
-        let t0 = Instant::now();
-        let mut tracker = CircleGestureTracker::default();
-        tracker.arm(42, (200, 200), t0);
+        let mut gesture = circle::CircleGesture::new(200, 200, 1_000, 1.0);
         let pts = sample_ellipse(240.0, 200.0, 40.0, 40.0, 24, true);
-        assert!(feed_circle_points(&mut tracker, &pts, t0, 30));
+        assert!(feed_circle_points(&mut gesture, &pts, 1_000, 30));
     }
 
     #[test]
     fn circle_gesture_triggers_on_counter_clockwise_oval() {
-        let t0 = Instant::now();
-        let mut tracker = CircleGestureTracker::default();
-        tracker.arm(42, (300, 300), t0);
+        let mut gesture = circle::CircleGesture::new(300, 300, 1_000, 1.0);
         let pts = sample_ellipse(300.0, 300.0, 65.0, 32.0, 28, false);
-        assert!(feed_circle_points(&mut tracker, &pts, t0, 25));
+        assert!(feed_circle_points(&mut gesture, &pts, 1_000, 25));
     }
 
     #[test]
     fn circle_gesture_triggers_after_straight_lead_in() {
-        let t0 = Instant::now();
-        let mut tracker = CircleGestureTracker::default();
-        tracker.arm(42, (100, 100), t0);
+        let mut gesture = circle::CircleGesture::new(100, 100, 1_000, 1.0);
         let mut pts: Vec<(i32, i32)> = (0..12).map(|i| (100 + i * 15, 100)).collect();
         pts.extend(sample_ellipse(320.0, 100.0, 45.0, 38.0, 24, true));
-        assert!(feed_circle_points(&mut tracker, &pts, t0, 25));
+        assert!(feed_circle_points(&mut gesture, &pts, 1_000, 25));
     }
 
     #[test]
     fn circle_gesture_ignores_straight_line() {
-        let t0 = Instant::now();
-        let mut tracker = CircleGestureTracker::default();
-        tracker.arm(42, (100, 100), t0);
+        let mut gesture = circle::CircleGesture::new(100, 100, 1_000, 1.0);
         let pts: Vec<(i32, i32)> = (1..=30).map(|i| (100 + i * 10, 100 + i * 4)).collect();
-        assert!(!feed_circle_points(&mut tracker, &pts, t0, 20));
+        assert!(!feed_circle_points(&mut gesture, &pts, 1_000, 20));
     }
 
     #[test]
     fn circle_gesture_ignores_back_and_forth_shake() {
-        let t0 = Instant::now();
-        let mut tracker = CircleGestureTracker::default();
-        tracker.arm(42, (200, 200), t0);
+        let mut gesture = circle::CircleGesture::new(200, 200, 1_000, 1.0);
         let mut pts = Vec::new();
         for cycle in 0..4 {
             let dir = if cycle % 2 == 0 { 1 } else { -1 };
@@ -3582,28 +3424,23 @@ mod tests {
                 pts.push((200 + dir * s * 12, 200 + (s % 2) * 3));
             }
         }
-        assert!(!feed_circle_points(&mut tracker, &pts, t0, 20));
+        assert!(!feed_circle_points(&mut gesture, &pts, 1_000, 20));
     }
 
     #[test]
     fn circle_gesture_ignores_tiny_jitter_circle() {
-        let t0 = Instant::now();
-        let mut tracker = CircleGestureTracker::default();
-        tracker.arm(42, (200, 200), t0);
+        let mut gesture = circle::CircleGesture::new(200, 200, 1_000, 1.0);
         let pts = sample_ellipse(200.0, 200.0, 10.0, 10.0, 20, true);
-        assert!(!feed_circle_points(&mut tracker, &pts, t0, 20));
+        assert!(!feed_circle_points(&mut gesture, &pts, 1_000, 20));
     }
 
     #[test]
     fn circle_gesture_expires_after_six_seconds() {
-        let t0 = Instant::now();
-        let mut tracker = CircleGestureTracker::default();
-        tracker.arm(42, (200, 200), t0);
-        let late = t0 + Duration::from_secs(7);
-        assert_eq!(tracker.push_point(240, 200, late), CircleOutcome::Expired);
-        assert_eq!(tracker.armed_hwnd(), 0);
+        let mut gesture = circle::CircleGesture::new(200, 200, 1_000, 1.0);
+        let late = 8_000;
+        assert_eq!(gesture.sample(240, 200, late), circle::Outcome::Expired);
         let pts = sample_ellipse(240.0, 200.0, 40.0, 40.0, 24, true);
-        assert!(!feed_circle_points(&mut tracker, &pts, late, 25));
+        assert!(!feed_circle_points(&mut gesture, &pts, late, 25));
     }
 
     #[test]

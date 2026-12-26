@@ -32,6 +32,7 @@ inherited = workspace[workspace.index("[workspace.package]"):workspace.index("[p
 manifest = (ROOT / "crates/cli/Cargo.toml").read_text()
 manifest = manifest.replace('name = "puptr"', 'name = "puptr-interaction-review"', 1)
 manifest = manifest.replace('path = "../core"', f'path = "{ROOT / "crates/core"}"')
+manifest = manifest.replace('path = "../gui"', f'path = "{ROOT / "crates/gui"}"')
 manifest = manifest.replace('path = "../platform"', f'path = "{ROOT / "crates/platform"}"')
 manifest = manifest.replace('path = "../popup"', f'path = "{ROOT / "crates/popup"}"')
 (root / "Cargo.toml").write_text(

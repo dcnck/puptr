@@ -55,8 +55,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetDoubleClickTime, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
     KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
     MapVirtualKeyW, RegisterHotKey, SendInput, UnregisterHotKey, VK_BACK, VK_CONTROL, VK_DOWN,
-    VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR,
-    VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SPACE, VK_UP,
+    VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
+    VK_MBUTTON, VK_MENU, VK_NEXT, VK_PRIOR, VK_RBUTTON, VK_RCONTROL, VK_RETURN, VK_RMENU,
+    VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_UP, VK_XBUTTON1, VK_XBUTTON2,
 };
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
@@ -77,9 +78,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx, TranslateMessage, ULW_ALPHA,
     UnhookWindowsHookEx, UpdateLayeredWindow, WA_INACTIVE, WH_MOUSE_LL, WM_ACTIVATE, WM_APP,
     WM_CHAR, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST,
-    WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_POPUP,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCHITTEST, WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSEXW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_POPUP,
 };
 
 use crate::{MonitorBounds, Platform, WindowIdentity};
@@ -605,6 +606,31 @@ unsafe fn window_title(hwnd: HWND) -> String {
 fn is_key_down(vk: u16) -> bool {
     // SAFETY: старший бит GetAsyncKeyState показывает текущее физическое нажатие клавиши.
     unsafe { (GetAsyncKeyState(vk as i32) as u16 & 0x8000) != 0 }
+}
+
+/// Проверить, зажаты ли сейчас кнопки мыши или клавиши-модификаторы
+/// (`Ctrl`, `Alt`, `Shift`, `Win`). Используется перед захватом по жесту,
+/// чтобы не вмешиваться в ввод пользователя.
+pub fn any_input_button_or_modifier_down() -> bool {
+    const CHECKED_VKS: &[u16] = &[
+        VK_LBUTTON,
+        VK_RBUTTON,
+        VK_MBUTTON,
+        VK_XBUTTON1,
+        VK_XBUTTON2,
+        VK_CONTROL,
+        VK_LCONTROL,
+        VK_RCONTROL,
+        VK_MENU,
+        VK_LMENU,
+        VK_RMENU,
+        VK_SHIFT,
+        VK_LSHIFT,
+        VK_RSHIFT,
+        VK_LWIN,
+        VK_RWIN,
+    ];
+    CHECKED_VKS.iter().copied().any(is_key_down)
 }
 
 const NON_CTRL_MODIFIERS: &[u16] = &[VK_LMENU, VK_RMENU, VK_LSHIFT, VK_RSHIFT, VK_LWIN, VK_RWIN];
@@ -1365,8 +1391,8 @@ pub enum OverlayEvent {
     ConfigPoll,
     UserSignal,
     MouseDown { x: i32, y: i32 },
-    MouseSelect { x: i32, y: i32 },
-    MouseMove { x: i32, y: i32 },
+    MouseSelect { x: i32, y: i32, time: u32 },
+    MouseMove { x: i32, y: i32, time: u32 },
     MouseDismiss,
 }
 
@@ -1425,8 +1451,7 @@ static MOUSE_POPUP_VISIBLE: AtomicBool = AtomicBool::new(false);
 static MOUSE_PENDING_INSERT: AtomicBool = AtomicBool::new(false);
 static MOUSE_BADGE_VISIBLE: AtomicBool = AtomicBool::new(false);
 static MOUSE_GESTURE_ARMED: AtomicBool = AtomicBool::new(false);
-static MOUSE_LAST_MOVE_X: AtomicI32 = AtomicI32::new(i32::MIN);
-static MOUSE_LAST_MOVE_Y: AtomicI32 = AtomicI32::new(i32::MIN);
+static MOUSE_LAST_MOVE_MS: AtomicU32 = AtomicU32::new(0);
 static MOUSE_DOWN_X: AtomicI32 = AtomicI32::new(0);
 static MOUSE_DOWN_Y: AtomicI32 = AtomicI32::new(0);
 static MOUSE_DOWN_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -1434,6 +1459,7 @@ static MOUSE_DOWN_IS_DBL: AtomicBool = AtomicBool::new(false);
 static MOUSE_LAST_UP_X: AtomicI32 = AtomicI32::new(0);
 static MOUSE_LAST_UP_Y: AtomicI32 = AtomicI32::new(0);
 static MOUSE_LAST_UP_MS: AtomicU32 = AtomicU32::new(0);
+static MOUSE_LAST_UP_VALID: AtomicBool = AtomicBool::new(false);
 static MOUSE_DBL_TIME_MS: AtomicU32 = AtomicU32::new(500);
 const CLASS_NAME: &[u16] = &[
     b'P' as u16,
@@ -2192,9 +2218,9 @@ impl OverlayWindow {
             MOUSE_PENDING_INSERT.store(false, Ordering::Relaxed);
             MOUSE_BADGE_VISIBLE.store(false, Ordering::Relaxed);
             MOUSE_GESTURE_ARMED.store(false, Ordering::Relaxed);
-            MOUSE_LAST_MOVE_X.store(i32::MIN, Ordering::Relaxed);
-            MOUSE_LAST_MOVE_Y.store(i32::MIN, Ordering::Relaxed);
+            MOUSE_LAST_MOVE_MS.store(0, Ordering::Relaxed);
             MOUSE_DOWN_ACTIVE.store(false, Ordering::Relaxed);
+            MOUSE_LAST_UP_VALID.store(false, Ordering::Relaxed);
             // SAFETY: снимаем ранее установленный хук этим окном.
             unsafe {
                 UnhookWindowsHookEx(current);
@@ -2203,11 +2229,16 @@ impl OverlayWindow {
         }
     }
 
+    /// Включить пересылку `WM_MOUSEMOVE` для распознавания кругового жеста,
+    /// начиная отсчёт интервала от момента отпускания кнопки мыши.
+    pub fn arm_gesture(&self, start_time: u32) {
+        MOUSE_LAST_MOVE_MS.store(start_time, Ordering::Relaxed);
+        MOUSE_GESTURE_ARMED.store(true, Ordering::Release);
+    }
+
     /// Включить или выключить пересылку `WM_MOUSEMOVE` для распознавания кругового жеста.
     pub fn set_gesture_armed(&self, armed: bool) {
-        MOUSE_GESTURE_ARMED.store(armed, Ordering::Relaxed);
-        MOUSE_LAST_MOVE_X.store(i32::MIN, Ordering::Relaxed);
-        MOUSE_LAST_MOVE_Y.store(i32::MIN, Ordering::Relaxed);
+        MOUSE_GESTURE_ARMED.store(armed, Ordering::Release);
     }
 
     /// Сообщить хуку мыши, показан ли сейчас плавающий значок-облачко (чтобы
@@ -2719,10 +2750,12 @@ unsafe extern "system" fn wnd_proc(
                 WM_APP_MOUSE_SELECT => OverlayEvent::MouseSelect {
                     x: (lparam as i32 as i16) as i32,
                     y: ((lparam >> 16) as i32 as i16) as i32,
+                    time: wparam as u32,
                 },
                 WM_APP_MOUSE_MOVE => OverlayEvent::MouseMove {
                     x: (lparam as i32 as i16) as i32,
                     y: ((lparam >> 16) as i32 as i16) as i32,
+                    time: wparam as u32,
                 },
                 WM_APP_MOUSE_DISMISS => OverlayEvent::MouseDismiss,
                 _ => unreachable!(),
@@ -2795,24 +2828,15 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                 let gesture_armed = MOUSE_GESTURE_ARMED.load(Ordering::Relaxed);
                 match msg {
                     WM_MOUSEMOVE if gesture_armed => {
-                        let prev_x = MOUSE_LAST_MOVE_X.load(Ordering::Relaxed);
-                        let prev_y = MOUSE_LAST_MOVE_Y.load(Ordering::Relaxed);
-                        let should_send = if prev_x == i32::MIN || prev_y == i32::MIN {
-                            true
-                        } else {
-                            let dx = x - prev_x;
-                            let dy = y - prev_y;
-                            dx as i64 * dx as i64 + dy as i64 * dy as i64 >= 36
-                        };
-                        if should_send {
-                            MOUSE_LAST_MOVE_X.store(x, Ordering::Relaxed);
-                            MOUSE_LAST_MOVE_Y.store(y, Ordering::Relaxed);
+                        let prev_ms = MOUSE_LAST_MOVE_MS.load(Ordering::Relaxed);
+                        if info.time.wrapping_sub(prev_ms) >= 8 {
+                            MOUSE_LAST_MOVE_MS.store(info.time, Ordering::Relaxed);
                             // SAFETY: PostMessageW не блокирует хук.
                             unsafe {
                                 PostMessageW(
                                     target as HWND,
                                     WM_APP_MOUSE_MOVE,
-                                    0,
+                                    info.time as WPARAM,
                                     pack_point_lparam(x, y),
                                 );
                             }
@@ -2820,11 +2844,12 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                     }
                     WM_LBUTTONDOWN => {
                         if selection_watch {
+                            let prev_valid = MOUSE_LAST_UP_VALID.load(Ordering::Relaxed);
                             let prev_ms = MOUSE_LAST_UP_MS.load(Ordering::Relaxed);
                             let dbl_ms = MOUSE_DBL_TIME_MS.load(Ordering::Relaxed);
                             let dx = (x - MOUSE_LAST_UP_X.load(Ordering::Relaxed)).abs();
                             let dy = (y - MOUSE_LAST_UP_Y.load(Ordering::Relaxed)).abs();
-                            let is_dbl = prev_ms != 0
+                            let is_dbl = prev_valid
                                 && info.time.wrapping_sub(prev_ms) <= dbl_ms
                                 && dx <= 5
                                 && dy <= 5;
@@ -2833,7 +2858,7 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                             MOUSE_DOWN_IS_DBL.store(is_dbl, Ordering::Relaxed);
                             MOUSE_DOWN_ACTIVE.store(true, Ordering::Relaxed);
                         }
-                        if selection_watch || popup_visible || pending_insert {
+                        if selection_watch || popup_visible || pending_insert || gesture_armed {
                             // SAFETY: PostMessageW не блокирует хук.
                             unsafe {
                                 PostMessageW(
@@ -2853,23 +2878,27 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                             let is_drag = (dx as i64 * dx as i64 + dy as i64 * dy as i64)
                                 >= (MOUSE_DRAG_MIN_PX as i64 * MOUSE_DRAG_MIN_PX as i64);
                             let is_dbl = MOUSE_DOWN_IS_DBL.swap(false, Ordering::Relaxed);
-                            MOUSE_LAST_UP_X.store(x, Ordering::Relaxed);
-                            MOUSE_LAST_UP_Y.store(y, Ordering::Relaxed);
-                            MOUSE_LAST_UP_MS.store(info.time, Ordering::Relaxed);
                             if is_drag || is_dbl {
+                                MOUSE_LAST_UP_VALID.store(false, Ordering::Relaxed);
+                                MOUSE_LAST_MOVE_MS.store(info.time, Ordering::Relaxed);
                                 // SAFETY: PostMessageW доставляет событие выделения в основной цикл.
                                 unsafe {
                                     PostMessageW(
                                         target as HWND,
                                         WM_APP_MOUSE_SELECT,
-                                        0,
+                                        info.time as WPARAM,
                                         pack_point_lparam(x, y),
                                     );
                                 }
+                            } else {
+                                MOUSE_LAST_UP_X.store(x, Ordering::Relaxed);
+                                MOUSE_LAST_UP_Y.store(y, Ordering::Relaxed);
+                                MOUSE_LAST_UP_MS.store(info.time, Ordering::Relaxed);
+                                MOUSE_LAST_UP_VALID.store(true, Ordering::Relaxed);
                             }
                         }
                     }
-                    WM_RBUTTONDOWN | WM_MBUTTONDOWN
+                    WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
                         if popup_visible || badge_visible || gesture_armed || pending_insert =>
                     {
                         // SAFETY: PostMessageW позволяет закрыть облачко/значок или сбросить ожидание жеста.
@@ -2882,7 +2911,7 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                             );
                         }
                     }
-                    WM_MOUSEWHEEL if badge_visible || gesture_armed => {
+                    WM_MOUSEWHEEL | WM_MOUSEHWHEEL if badge_visible || gesture_armed => {
                         // SAFETY: скрываем значок и сбрасываем ожидание жеста при прокрутке.
                         unsafe {
                             PostMessageW(target as HWND, WM_APP_MOUSE_DISMISS, 0, 0);
