@@ -3,20 +3,34 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 нумерация — [SemVer](https://semver.org/lang/ru/).
 
+## [0.2.6] — 2026-12-27
+
+### Fixes & Improvements (Windows 11)
+
+- **Triple-click gesture arming** — triple-clicking a paragraph now re-arms the circle gesture (while keeping single-click cancel and drag/click streak separation).
+- **Resilient clipboard capture** — increased clipboard wait timeout to `700 ms` with early abort on focus change, plus a `100 ms` settle retry after `GetClipboardSequenceNumber` changes.
+- **Long-text chunking for Mozhi & Google** — automatically splits long selections along paragraph, line, sentence, and word boundaries under a strict URL-encoded length budget (`3 000` for Mozhi, `4 500` for Google) with lossless whitespace/newline preservation and atomic failure reporting (prevents HTTP 431/400 errors on long Cyrillic and non-ASCII texts).
+- **Accurate error engine header** — when fallback also fails, the popup header now displays the engine that actually produced the final error.
+
+### Исправления и улучшения (Windows 11)
+
+- **Жест после тройного щелчка** — тройной щелчок по абзацу теперь снова взводит ожидание кругового жеста (с сохранением отмены одиночным кликом и разделения перетаскивания/кликов).
+- **Устойчивый захват буфера** — ожидание буфера обмена увеличено до `700 мс` с ранней отменой при смене фокуса и дочитыванием до `100 мс` после смены `GetClipboardSequenceNumber`.
+- **Разбиение длинных текстов для Mozhi и Google** — длинные выделения автоматически делятся по абзацам, строкам, предложениям и словам в пределах бюджета длины URL после кодирования (`3 000` для Mozhi, `4 500` для Google) с полным сохранением отступов/переносов и атомарной ошибкой при сбое любой части (устраняет HTTP 431/400 на длинной кириллице и не-ASCII текстах).
+- **Точный движок в шапке при ошибке** — при отказе и основного, и резервного движка в заголовке облачка показывается именно тот движок, который реально вернул последнюю ошибку.
+
 ## [0.2.5] — 2026-12-27
 
 ### Fixes & Improvements (Windows 11)
 
-- **Circle gesture detector overhaul** — replaced the angle-only heuristic with strict geometric loop/area/corner validation using Win32 event timestamps (`MSLLHOOKSTRUCT.time`), DPI-aware scaling, pause reset, drag/double-click/triple-click separation (triple-click paragraph selection now re-arms the gesture), and held-modifier/window-identity guards. Straight lines, diagonal back-and-forth dashes, sharp polygons, and casual cursor movements no longer trigger false translations.
-- **Long-text translation & resilient clipboard capture** — Mozhi and Google now split long texts along paragraph/line/sentence/word boundaries under a strict URL-encoded length budget (with lossless whitespace preservation and atomic failure reporting), preventing HTTP 431/400 errors on multi-kilobyte Cyrillic or non-ASCII selections. Clipboard polling waits up to 700 ms (with focus-change abort and a short settle retry after `GetClipboardSequenceNumber` changes), and the popup header now displays the engine that actually produced the final error.
+- **Circle gesture detector overhaul** — replaced the angle-only heuristic with strict geometric loop/area/corner validation using Win32 event timestamps (`MSLLHOOKSTRUCT.time`), DPI-aware scaling, pause reset, drag/double-click separation, and held-modifier/window-identity guards. Straight lines, diagonal back-and-forth dashes, sharp polygons, and casual cursor movements no longer trigger false translations.
 - **Auto-insert & clipboard safety** — pending auto-insert is now canceled immediately on mouse click, new selection, key press, or disabling auto-insert; user clipboard contents are preserved if auto-insert is declined or paste fails; stale OCR results are dropped when hiding the popup or starting another action.
 - **Settings & tray reliability** — quitting `puptr` from the tray now cleanly closes an open Settings window; 3-way config merging prevents overwriting concurrent tray/disk edits; extra fallback engines beyond the top two are preserved; failed toggle saves revert visually; LibreTranslate connection tests use unsaved API keys; hotkey availability probes handle out-of-order responses; fallback routing is preserved when switching target languages.
 - **Linux CI** — fixed the `puptr-gui` non-Windows stub signature and `interaction_contracts.py` crate path rewrite.
 
 ### Исправления и улучшения (Windows 11)
 
-- **Новый распознаватель кругового жеста** — прежняя эвристика по углу заменена на строгую геометрическую проверку петли, площади и углов с оригинальными метками времени Win32 (`MSLLHOOKSTRUCT.time`), учётом DPI-масштаба, сбросом паузы, поддержкой перетаскивания, двойного и тройного щелчка (тройной щелчок по абзацу снова взводит ожидание жеста), а также проверкой активного окна и зажатых клавиш/кнопок мыши. Прямые и диагональные чёрточки туда-сюда, острые углы и случайные движения курсора больше не вызывают ложные срабатывания.
-- **Перевод длинных текстов и устойчивый захват буфера** — Mozhi и Google теперь автоматически разбивают длинный текст по абзацам, строкам, предложениям и словам в пределах бюджета длины URL после кодирования (с сохранением форматирования и атомарной ошибкой при сбое любой части), устраняя ошибки HTTP 431/400 на длинных кириллических и не-ASCII выделениях. Ожидание буфера обмена увеличено до 700 мс (с отменой при смене фокуса и коротким дочитыванием после смены `GetClipboardSequenceNumber`), а в шапке окна при ошибке показывается именно тот движок, который реально отказал последним.
+- **Новый распознаватель кругового жеста** — прежняя эвристика по углу заменена на строгую геометрическую проверку петли, площади и углов с оригинальными метками времени Win32 (`MSLLHOOKSTRUCT.time`), учётом DPI-масштаба, сбросом паузы, разделением перетаскивания и двойного щелчка, а также проверкой активного окна и зажатых клавиш/кнопок мыши. Прямые и диагональные чёрточки туда-сюда, острые углы и случайные движения курсора больше не вызывают ложные срабатывания.
 - **Безопасность автовставки и буфера обмена** — ожидающая автовставка немедленно отменяется при клике мыши, новом выделении, нажатии клавиши или выключении автовставки; буфер обмена пользователя сохраняется при отказе от вставки или ошибке; устаревшие результаты OCR сбрасываются при скрытии облачка или запуске другого действия.
 - **Надёжность Настроек и трея** — при выходе из `puptr` через трей открытое окно Настроек теперь корректно закрывается; 3-стороннее слияние конфига не затирает параллельные правки из трея и с диска; сохраняются дополнительные резервные движки после первых двух; неудачные переключения тумблеров визуально откатываются; тест подключения LibreTranslate учитывает несохранённый API-ключ; проверка хоткеев защищена от гонок ответов; сохраняется резервный движок при смене целевого языка.
 - **Linux CI** — исправлена сигнатура не-Windows заглушки `puptr-gui` и переписывание пути к `puptr-gui` в `interaction_contracts.py`.
