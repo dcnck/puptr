@@ -3,6 +3,20 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 нумерация — [SemVer](https://semver.org/lang/ru/).
 
+## [0.2.3] — 2026-12-27
+
+### UX & UI (Windows 11)
+
+- **Click outside to dismiss bubble** — any mouse click outside the translation bubble, picker, or engine menu now closes it immediately without stealing the click from the underlying app; clicks inside the bubble (`Copy`, engine/language switchers) and mouse wheel scrolling continue working normally.
+- **Standard tray click behavior** — left-clicking the tray icon now opens Settings (`puptr-gui`), while right-clicking opens the tray context menu.
+- **Aligned sidebar footer icons** — replaced mixed Unicode/emoji glyphs in Settings with uniform monochrome SVG icons so *Check for updates*, *Feedback & bugs*, and *Support project* align cleanly in both light and dark themes.
+
+### Улучшения UX и UI (Windows 11)
+
+- **Закрытие облачка кликом мимо** — любой клик мыши вне облачка перевода, меню движка или выбора языка сразу его закрывает, не перехватывая клик у другого окна; клики внутри облачка (`Копировать`, выбор движка и языка) и прокрутка колеса работают как раньше.
+- **Привычные клики по иконке в трее** — левый клик теперь открывает окно настроек (`puptr-gui`), а правый — контекстное меню трея.
+- **Выровненные иконки внизу сайдбара** — заменены разноразмерные символы и эмодзи на единые монохромные SVG-иконки: «Проверить обновления», «Баги и идеи» и «Поддержать проект» стоят ровно в светлой и тёмной темах.
+
 ## [0.2.2] — 2026-12-24
 
 ### Безопасность
