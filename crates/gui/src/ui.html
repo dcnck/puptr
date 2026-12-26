@@ -413,6 +413,13 @@
         </div>
         <div class="row">
           <div class="row-info">
+            <div class="row-title" data-i18n="circle_gesture"></div>
+            <div class="row-desc" data-i18n="circle_gesture_desc"></div>
+          </div>
+          <label class="toggle"><input type="checkbox" id="circleGesture" /><span class="slider"></span></label>
+        </div>
+        <div class="row">
+          <div class="row-info">
             <div class="row-title" data-i18n="autostart"></div>
             <div class="row-desc" data-i18n="autostart_desc"></div>
           </div>
@@ -776,6 +783,8 @@ const I18N = {
     auto_insert_desc: 'Заменять выделенный родной текст переводом прямо в поле ввода (синхронизируется с треем)',
     selection_icon: 'Значок при выделении мышью',
     selection_icon_desc: 'Показывать маленькое облачко у курсора после выделения текста (перевод без клавиатуры)',
+    circle_gesture: 'Перевод круговым жестом мыши',
+    circle_gesture_desc: 'После выделения текста нарисуйте курсором круг в любую сторону (без клавиатуры)',
     autostart: 'Автозапуск с Windows',
     autostart_desc: 'Тихий запуск в системном трее при входе в систему (HKCU\\Run)',
     hints: 'Подсказки в облачке',
@@ -987,6 +996,8 @@ const I18N = {
     auto_insert_desc: 'Replace selected native text directly in the input field (synced with tray)',
     selection_icon: 'Selection icon on mouse highlight',
     selection_icon_desc: 'Show a small floating cloud button near the cursor after selecting text (translate without keyboard)',
+    circle_gesture: 'Translate with circle mouse gesture',
+    circle_gesture_desc: 'After selecting text, draw a rough circle with the cursor in either direction (no keyboard needed)',
     autostart: 'Start with Windows',
     autostart_desc: 'Launch silently in the system tray at sign-in (HKCU\\Run)',
     hints: 'Popup hints',
@@ -1198,6 +1209,8 @@ const I18N = {
     auto_insert_desc: 'Замінювати виділений рідний текст перекладом просто в полі введення (синхронізується з треєм)',
     selection_icon: 'Значок при виділенні мишею',
     selection_icon_desc: 'Показувати маленьку хмарку біля курсора після виділення тексту (переклад без клавіатури)',
+    circle_gesture: 'Переклад круговим жестом миші',
+    circle_gesture_desc: 'Після виділення тексту намалюйте курсором коло в будь-який бік (без клавіатури)',
     autostart: 'Автозапуск із Windows',
     autostart_desc: 'Тихий запуск у системному треї при вході в систему (HKCU\\Run)',
     hints: 'Підказки у хмарці',
@@ -1496,6 +1509,7 @@ function renderAll() {
 
   document.getElementById('autoInsert').checked = STATE.desktop.auto_insert;
   document.getElementById('selectionIcon').checked = !!STATE.desktop.selection_icon;
+  document.getElementById('circleGesture').checked = !!STATE.desktop.circle_gesture;
   document.getElementById('autostart').checked = STATE.autostart;
   document.getElementById('hintsToggle').checked = STATE.general.hints;
   const activeLangCount = STATE.languages.filter(
@@ -1864,6 +1878,7 @@ async function saveGeneral() {
       enabled_languages: STATE.general.enabled_languages,
       auto_insert: document.getElementById('autoInsert').checked,
       selection_icon: document.getElementById('selectionIcon').checked,
+      circle_gesture: document.getElementById('circleGesture').checked,
       ui_lang: document.getElementById('uiLang').value || 'auto',
     });
     await reloadState();
@@ -1886,7 +1901,7 @@ async function saveEngine() {
   } catch (e) { toast(e.message, true); }
 }
 
-['nativeLang', 'composeLang', 'readLang', 'uiLang', 'autoInsert', 'selectionIcon', 'hintsToggle'].forEach(id => {
+['nativeLang', 'composeLang', 'readLang', 'uiLang', 'autoInsert', 'selectionIcon', 'circleGesture', 'hintsToggle'].forEach(id => {
   document.getElementById(id).addEventListener('change', saveGeneral);
 });
 document.getElementById('autostart').addEventListener('change', async (e) => {

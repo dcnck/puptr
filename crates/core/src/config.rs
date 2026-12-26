@@ -42,6 +42,8 @@ pub struct DesktopSection {
     pub auto_insert: bool,
     /// Показывать плавающий значок-облачко у курсора после выделения текста мышью.
     pub selection_icon: bool,
+    /// Переводить выделенный текст после кругового жеста курсором мыши.
+    pub circle_gesture: bool,
     /// Путь к `goldendict.exe` / `goldendict-ng.exe` (пусто = автопоиск).
     pub goldendict_path: String,
     /// Язык интерфейса Windows-настроек, трея и облачка (`auto`, `ru`, `en`, `uk`).
@@ -59,6 +61,7 @@ impl Default for DesktopSection {
             tui_hotkey: "Ctrl+Alt+T".into(),
             auto_insert: true,
             selection_icon: false,
+            circle_gesture: false,
             goldendict_path: String::new(),
             ui_lang: "auto".into(),
         }
@@ -877,6 +880,9 @@ impl Config {
         }
         if edited.desktop.selection_icon != base.desktop.selection_icon {
             self.desktop.selection_icon = edited.desktop.selection_icon;
+        }
+        if edited.desktop.circle_gesture != base.desktop.circle_gesture {
+            self.desktop.circle_gesture = edited.desktop.circle_gesture;
         }
         if edited.desktop.goldendict_path != base.desktop.goldendict_path {
             self.desktop.goldendict_path = edited.desktop.goldendict_path.clone();

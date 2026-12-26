@@ -3276,11 +3276,13 @@ dependencies = [
  "anyhow",
  "clap",
  "puptr-core",
+ "puptr-gui",
  "puptr-platform",
  "puptr-popup",
  "serde",
  "serde_json",
  "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -65,8 +65,7 @@
 Требуется Rust 1.85+ (MSVC toolchain):
 
 ```powershell
-cargo build --release --locked -p puptr -p puptr-gui
-cargo build --release --locked -p puptr-platform --features win-launcher --bin puptrw
+cargo build --release --locked -p puptr
 .\scripts\install.ps1
 ```
 

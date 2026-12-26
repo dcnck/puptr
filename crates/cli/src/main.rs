@@ -6,9 +6,12 @@
 //! Горячий путь — команда `smart`: её вызывает Hyprland по хоткею. Она
 //! читает выделение, определяет направление перевода и общается с демоном.
 
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 #[cfg(unix)]
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Read;
+#[cfg(unix)]
 use std::process::Command as Proc;
 #[cfg(unix)]
 use std::process::Stdio;
@@ -176,13 +179,55 @@ async fn main() -> Result<()> {
     }
 }
 
+#[cfg(windows)]
+fn attach_parent_console_if_needed() {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_UNKNOWN, GetFileType};
+    use windows_sys::Win32::System::Console::{
+        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+    };
+
+    // Двойной клик по puptr.exe (без аргументов) никогда не трогает консоль.
+    let mut args = std::env::args_os();
+    let _exe = args.next();
+    let Some(first) = args.next() else {
+        return;
+    };
+    if first.eq_ignore_ascii_case("settings") || first.eq_ignore_ascii_case("tui") {
+        return;
+    }
+
+    // Не трогаем уже перенаправленный stdout/pipe (например, smoke-тесты или скрипты).
+    // SAFETY: GetStdHandle / GetFileType безопасны без владения дескриптором.
+    unsafe {
+        let out = GetStdHandle(STD_OUTPUT_HANDLE);
+        if !out.is_null() && out != INVALID_HANDLE_VALUE && GetFileType(out) != FILE_TYPE_UNKNOWN {
+            return;
+        }
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
 #[cfg(not(unix))]
 fn main() -> Result<()> {
+    #[cfg(windows)]
+    attach_parent_console_if_needed();
+
     let cli = Cli::parse();
     let Some(command) = cli.command else {
-        <Cli as clap::CommandFactory>::command().print_help()?;
-        println!();
-        return Ok(());
+        #[cfg(windows)]
+        {
+            if puptr_platform::windows::SingleInstanceGuard::is_already_running() {
+                return puptr_gui::run();
+            }
+            return desktop::run(None, None, false, false, false);
+        }
+        #[cfg(not(windows))]
+        {
+            <Cli as clap::CommandFactory>::command().print_help()?;
+            println!();
+            return Ok(());
+        }
     };
     match command {
         #[cfg(windows)]
@@ -589,6 +634,7 @@ fn close_matching_popup(original: &str) -> bool {
 }
 
 /// Путь к соседнему бинарнику (лежит рядом с `puptr`).
+#[cfg(unix)]
 fn sibling(name: &str) -> Result<std::path::PathBuf> {
     let exe = std::env::current_exe().context("не удалось найти исполняемый файл")?;
     let dir = exe.parent().unwrap_or_else(|| std::path::Path::new("."));
@@ -869,24 +915,22 @@ fn close_popup(pid: u32) {
     let _ = std::fs::remove_file(popup_state_path());
 }
 
-/// Запустить экран настроек (на Windows — GUI-окно, с откатом на TUI).
+/// Запустить экран настроек (на Windows — встроенный GUI, на Unix — TUI).
 fn run_tui_inline() -> Result<()> {
     #[cfg(windows)]
     {
-        if let Ok(gui) = sibling("puptr-gui") {
-            Proc::new(gui)
-                .spawn()
-                .context("не удалось запустить окно настроек")?;
-            return Ok(());
+        puptr_gui::run()
+    }
+    #[cfg(not(windows))]
+    {
+        let status = Proc::new(sibling("puptr-tui")?)
+            .status()
+            .context("не удалось запустить настройки")?;
+        if !status.success() {
+            bail!("настройки завершились с ошибкой ({status})");
         }
+        Ok(())
     }
-    let status = Proc::new(sibling("puptr-tui")?)
-        .status()
-        .context("не удалось запустить настройки")?;
-    if !status.success() {
-        bail!("настройки завершились с ошибкой ({status})");
-    }
-    Ok(())
 }
 
 /// Путь к бинарнику демона (лежит рядом с `puptr`).

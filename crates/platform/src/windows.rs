@@ -100,6 +100,7 @@ const WM_APP_TRAY: u32 = WM_APP + 2;
 const WM_APP_MOUSE_DOWN: u32 = WM_APP + 3;
 const WM_APP_MOUSE_SELECT: u32 = WM_APP + 4;
 const WM_APP_MOUSE_DISMISS: u32 = WM_APP + 5;
+const WM_APP_MOUSE_MOVE: u32 = WM_APP + 6;
 const MOUSE_DRAG_MIN_PX: i32 = 12;
 const TRAY_ICON_ID: u32 = 1;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -984,23 +985,21 @@ pub fn open_file_in_editor(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Собрать команду для автозапуска в реестре, предпочитая GUI-лаунчер `puptrw.exe`
-/// без мигания консоли при входе в систему.
+/// Собрать команду для автозапуска в реестре.
+///
+/// Единый `puptr.exe` собран с `windows_subsystem = "windows"`, поэтому запускается
+/// напрямую без окна консоли и без отдельного лаунчера `puptrw.exe`.
 pub fn build_autostart_command(
     current_exe: &Path,
     hotkey: &str,
     clipboard_hotkey: &str,
     no_auto_insert: bool,
 ) -> String {
-    let sibling_gui = current_exe.parent().map(|dir| dir.join("puptrw.exe"));
-    let mut parts = match sibling_gui {
-        Some(gui) if gui.is_file() => vec![format!("\"{}\"", gui.display())],
-        _ => vec![
-            format!("\"{}\"", current_exe.display()),
-            "desktop".to_string(),
-            "--background".to_string(),
-        ],
-    };
+    let mut parts = vec![format!("\"{}\"", current_exe.display())];
+    let has_overrides = hotkey != "Alt+X" || clipboard_hotkey != "Ctrl+Alt+C" || no_auto_insert;
+    if has_overrides {
+        parts.push("desktop".to_string());
+    }
 
     if hotkey != "Alt+X" {
         parts.push("--hotkey".to_string());
@@ -1367,6 +1366,7 @@ pub enum OverlayEvent {
     UserSignal,
     MouseDown { x: i32, y: i32 },
     MouseSelect { x: i32, y: i32 },
+    MouseMove { x: i32, y: i32 },
     MouseDismiss,
 }
 
@@ -1422,6 +1422,9 @@ static MOUSE_WATCH_HWND: AtomicIsize = AtomicIsize::new(0);
 static MOUSE_SELECTION_WATCH: AtomicBool = AtomicBool::new(false);
 static MOUSE_POPUP_VISIBLE: AtomicBool = AtomicBool::new(false);
 static MOUSE_BADGE_VISIBLE: AtomicBool = AtomicBool::new(false);
+static MOUSE_GESTURE_ARMED: AtomicBool = AtomicBool::new(false);
+static MOUSE_LAST_MOVE_X: AtomicI32 = AtomicI32::new(i32::MIN);
+static MOUSE_LAST_MOVE_Y: AtomicI32 = AtomicI32::new(i32::MIN);
 static MOUSE_DOWN_X: AtomicI32 = AtomicI32::new(0);
 static MOUSE_DOWN_Y: AtomicI32 = AtomicI32::new(0);
 static MOUSE_DOWN_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -2176,6 +2179,9 @@ impl OverlayWindow {
             MOUSE_SELECTION_WATCH.store(false, Ordering::Relaxed);
             MOUSE_POPUP_VISIBLE.store(false, Ordering::Relaxed);
             MOUSE_BADGE_VISIBLE.store(false, Ordering::Relaxed);
+            MOUSE_GESTURE_ARMED.store(false, Ordering::Relaxed);
+            MOUSE_LAST_MOVE_X.store(i32::MIN, Ordering::Relaxed);
+            MOUSE_LAST_MOVE_Y.store(i32::MIN, Ordering::Relaxed);
             MOUSE_DOWN_ACTIVE.store(false, Ordering::Relaxed);
             // SAFETY: снимаем ранее установленный хук этим окном.
             unsafe {
@@ -2183,6 +2189,13 @@ impl OverlayWindow {
             }
             self.mouse_hook.set(null_mut());
         }
+    }
+
+    /// Включить или выключить пересылку `WM_MOUSEMOVE` для распознавания кругового жеста.
+    pub fn set_gesture_armed(&self, armed: bool) {
+        MOUSE_GESTURE_ARMED.store(armed, Ordering::Relaxed);
+        MOUSE_LAST_MOVE_X.store(i32::MIN, Ordering::Relaxed);
+        MOUSE_LAST_MOVE_Y.store(i32::MIN, Ordering::Relaxed);
     }
 
     /// Сообщить хуку мыши, показан ли сейчас плавающий значок-облачко (чтобы
@@ -2650,7 +2663,8 @@ unsafe extern "system" fn wnd_proc(
             0
         }
         WM_HOTKEY | WM_LBUTTONUP | WM_RBUTTONUP | WM_MOUSEMOVE | WM_MOUSEWHEEL | WM_TIMER
-        | WM_APP_WAKE | WM_APP_MOUSE_DOWN | WM_APP_MOUSE_SELECT | WM_APP_MOUSE_DISMISS => {
+        | WM_APP_WAKE | WM_APP_MOUSE_DOWN | WM_APP_MOUSE_SELECT | WM_APP_MOUSE_MOVE
+        | WM_APP_MOUSE_DISMISS => {
             let event = match msg {
                 WM_HOTKEY => match wparam as i32 {
                     PRIMARY_HOTKEY_ID => OverlayEvent::Hotkey,
@@ -2690,6 +2704,10 @@ unsafe extern "system" fn wnd_proc(
                     y: ((lparam >> 16) as i32 as i16) as i32,
                 },
                 WM_APP_MOUSE_SELECT => OverlayEvent::MouseSelect {
+                    x: (lparam as i32 as i16) as i32,
+                    y: ((lparam >> 16) as i32 as i16) as i32,
+                },
+                WM_APP_MOUSE_MOVE => OverlayEvent::MouseMove {
                     x: (lparam as i32 as i16) as i32,
                     y: ((lparam >> 16) as i32 as i16) as i32,
                 },
@@ -2760,7 +2778,32 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                 let selection_watch = MOUSE_SELECTION_WATCH.load(Ordering::Relaxed);
                 let popup_visible = MOUSE_POPUP_VISIBLE.load(Ordering::Relaxed);
                 let badge_visible = MOUSE_BADGE_VISIBLE.load(Ordering::Relaxed);
+                let gesture_armed = MOUSE_GESTURE_ARMED.load(Ordering::Relaxed);
                 match msg {
+                    WM_MOUSEMOVE if gesture_armed => {
+                        let prev_x = MOUSE_LAST_MOVE_X.load(Ordering::Relaxed);
+                        let prev_y = MOUSE_LAST_MOVE_Y.load(Ordering::Relaxed);
+                        let should_send = if prev_x == i32::MIN || prev_y == i32::MIN {
+                            true
+                        } else {
+                            let dx = x - prev_x;
+                            let dy = y - prev_y;
+                            dx as i64 * dx as i64 + dy as i64 * dy as i64 >= 36
+                        };
+                        if should_send {
+                            MOUSE_LAST_MOVE_X.store(x, Ordering::Relaxed);
+                            MOUSE_LAST_MOVE_Y.store(y, Ordering::Relaxed);
+                            // SAFETY: PostMessageW не блокирует хук.
+                            unsafe {
+                                PostMessageW(
+                                    target as HWND,
+                                    WM_APP_MOUSE_MOVE,
+                                    0,
+                                    pack_point_lparam(x, y),
+                                );
+                            }
+                        }
+                    }
                     WM_LBUTTONDOWN => {
                         if selection_watch {
                             let prev_ms = MOUSE_LAST_UP_MS.load(Ordering::Relaxed);
@@ -2812,8 +2855,10 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                             }
                         }
                     }
-                    WM_RBUTTONDOWN | WM_MBUTTONDOWN if popup_visible || badge_visible => {
-                        // SAFETY: PostMessageW позволяет закрыть облачко или значок при клике мимо.
+                    WM_RBUTTONDOWN | WM_MBUTTONDOWN
+                        if popup_visible || badge_visible || gesture_armed =>
+                    {
+                        // SAFETY: PostMessageW позволяет закрыть облачко/значок или сбросить ожидание жеста.
                         unsafe {
                             PostMessageW(
                                 target as HWND,
@@ -2823,8 +2868,8 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                             );
                         }
                     }
-                    WM_MOUSEWHEEL if badge_visible => {
-                        // SAFETY: скрываем значок при прокрутке мимо.
+                    WM_MOUSEWHEEL if badge_visible || gesture_armed => {
+                        // SAFETY: скрываем значок и сбрасываем ожидание жеста при прокрутке.
                         unsafe {
                             PostMessageW(target as HWND, WM_APP_MOUSE_DISMISS, 0, 0);
                         }
@@ -3014,7 +3059,7 @@ mod tests {
     }
 
     #[test]
-    fn autostart_command_prefers_sibling_puptrw_and_formats_flags() {
+    fn autostart_command_runs_unified_puptr_exe_and_formats_flags() {
         let dir = std::env::temp_dir().join(format!("puptr-autostart-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let nested = dir.join("My App");
@@ -3022,32 +3067,24 @@ mod tests {
         let puptr_exe = nested.join("puptr.exe");
         std::fs::write(&puptr_exe, b"").unwrap();
 
-        let fallback = build_autostart_command(&puptr_exe, "Alt+X", "Ctrl+Alt+C", false);
-        assert_eq!(
-            fallback,
-            format!("\"{}\" desktop --background", puptr_exe.display())
-        );
+        let default_cmd = build_autostart_command(&puptr_exe, "Alt+X", "Ctrl+Alt+C", false);
+        assert_eq!(default_cmd, format!("\"{}\"", puptr_exe.display()));
 
-        let custom_fallback = build_autostart_command(&puptr_exe, "Ctrl+Alt+T", "Alt+C", true);
+        let custom_cmd = build_autostart_command(&puptr_exe, "Ctrl+Alt+T", "Alt+C", true);
         assert_eq!(
-            custom_fallback,
+            custom_cmd,
             format!(
-                "\"{}\" desktop --background --hotkey Ctrl+Alt+T --clipboard-hotkey Alt+C --no-auto-insert",
+                "\"{}\" desktop --hotkey Ctrl+Alt+T --clipboard-hotkey Alt+C --no-auto-insert",
                 puptr_exe.display()
             )
         );
 
-        let puptrw_exe = nested.join("puptrw.exe");
-        std::fs::write(&puptrw_exe, b"").unwrap();
-        let gui_cmd = build_autostart_command(&puptr_exe, "Alt+X", "Ctrl+Alt+C", false);
-        assert_eq!(gui_cmd, format!("\"{}\"", puptrw_exe.display()));
-
-        let gui_custom = build_autostart_command(&puptr_exe, "Alt+Q", "Ctrl+Alt+C", true);
+        let partial_cmd = build_autostart_command(&puptr_exe, "Alt+Q", "Ctrl+Alt+C", true);
         assert_eq!(
-            gui_custom,
+            partial_cmd,
             format!(
-                "\"{}\" --hotkey Alt+Q --no-auto-insert",
-                puptrw_exe.display()
+                "\"{}\" desktop --hotkey Alt+Q --no-auto-insert",
+                puptr_exe.display()
             )
         );
 

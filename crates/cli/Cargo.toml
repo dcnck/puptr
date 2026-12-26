@@ -21,8 +21,14 @@ puptr-platform = { path = "../platform" }
 puptr-core = { path = "../core", default-features = false, features = ["detect"] }
 
 [target.'cfg(windows)'.dependencies]
+puptr-gui = { path = "../gui" }
 puptr-platform = { path = "../platform" }
 puptr-popup = { path = "../popup" }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+] }
 
 [dev-dependencies]
 # Контрактные тесты CLI проверяют и детектор языка, не таща модели в бинарник.

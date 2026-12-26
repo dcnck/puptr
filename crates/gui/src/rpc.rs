@@ -89,6 +89,7 @@ pub struct DesktopDto {
     pub tui_hotkey: String,
     pub auto_insert: bool,
     pub selection_icon: bool,
+    pub circle_gesture: bool,
     pub ui_lang: String,
 }
 
@@ -214,6 +215,8 @@ pub struct GeneralPatch {
     pub auto_insert: bool,
     #[serde(default)]
     pub selection_icon: bool,
+    #[serde(default)]
+    pub circle_gesture: bool,
     #[serde(default = "default_ui_lang")]
     pub ui_lang: String,
 }
@@ -389,6 +392,7 @@ pub fn build_state_from(path: &Path) -> Result<UiState> {
             tui_hotkey: cfg.desktop.tui_hotkey,
             auto_insert: cfg.desktop.auto_insert,
             selection_icon: cfg.desktop.selection_icon,
+            circle_gesture: cfg.desktop.circle_gesture,
             ui_lang: cfg.desktop.ui_lang,
         },
         engine: EngineDto {
@@ -708,6 +712,7 @@ pub fn save_general_to(path: &Path, patch: GeneralPatch) -> Result<()> {
     edited.general.enabled_languages = enabled;
     edited.desktop.auto_insert = patch.auto_insert;
     edited.desktop.selection_icon = patch.selection_icon;
+    edited.desktop.circle_gesture = patch.circle_gesture;
     edited.desktop.ui_lang = normalized_ui_lang.into();
     edited.save_merged_to(&base, path)?;
     Ok(())
@@ -1115,6 +1120,7 @@ mod tests {
                 enabled_languages: vec!["en".into(), "fr".into()],
                 auto_insert: false,
                 selection_icon: true,
+                circle_gesture: true,
                 ui_lang: "uk".into(),
             },
         )
@@ -1126,6 +1132,7 @@ mod tests {
         assert!(!loaded.general.hints);
         assert!(!loaded.desktop.auto_insert);
         assert!(loaded.desktop.selection_icon);
+        assert!(loaded.desktop.circle_gesture);
         assert_eq!(loaded.desktop.ui_lang, "uk");
         // Родной и целевой языки гарантированно добавляются в enabled_languages.
         assert!(loaded.general.language_enabled("ru"));

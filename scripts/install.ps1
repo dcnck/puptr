@@ -61,7 +61,7 @@ function Add-ToUserPath([string]$TargetDir) {
 
 function Assert-NotRunningFromInstallDir([string]$TargetDir) {
     $targetNorm = (Normalize-PathEntry $TargetDir).ToLowerInvariant()
-    $running = Get-Process -Name "puptr", "puptr-gui", "puptr-tui" -ErrorAction SilentlyContinue | Where-Object {
+    $running = Get-Process -Name "puptr", "puptrw", "puptr-gui", "puptr-tui" -ErrorAction SilentlyContinue | Where-Object {
         $_.Path -and ((Normalize-PathEntry (Split-Path $_.Path -Parent)).ToLowerInvariant() -eq $targetNorm)
     }
     if ($running) {
@@ -114,36 +114,25 @@ if ([string]::IsNullOrWhiteSpace($SourceDir)) {
     } elseif ($hasDefault) {
         $SourceDir = $defaultRelease
     } else {
-        throw "Не найдены релизные бинарники. Сначала выполните:`n  cargo build --release -p puptr -p puptr-gui --target x86_64-pc-windows-msvc --locked`n  cargo build --release -p puptr-platform --features win-launcher --bin puptrw --target x86_64-pc-windows-msvc --locked"
+        throw "Не найдены релизные бинарники. Сначала выполните:`n  cargo build --release -p puptr --target x86_64-pc-windows-msvc --locked"
     }
 }
 
 $PuptrExe = Join-Path $SourceDir "puptr.exe"
-$PuptrwExe = Join-Path $SourceDir "puptrw.exe"
-$GuiExe = Join-Path $SourceDir "puptr-gui.exe"
-$TuiExe = Join-Path $SourceDir "puptr-tui.exe"
 
 if (-not (Test-Path $PuptrExe)) {
     throw "Не найден puptr.exe в '$SourceDir'"
-}
-if (-not (Test-Path $PuptrwExe)) {
-    throw "Не найден puptrw.exe в '$SourceDir' (соберите с --features win-launcher --bin puptrw)"
 }
 
 Assert-NotRunningFromInstallDir $InstallDir
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
 Copy-Item $PuptrExe (Join-Path $InstallDir "puptr.exe") -Force
-Copy-Item $PuptrwExe (Join-Path $InstallDir "puptrw.exe") -Force
-$installedGui = $false
-if (Test-Path $GuiExe) {
-    Copy-Item $GuiExe (Join-Path $InstallDir "puptr-gui.exe") -Force
-    $installedGui = $true
-}
-$installedTui = $false
-if (Test-Path $TuiExe) {
-    Copy-Item $TuiExe (Join-Path $InstallDir "puptr-tui.exe") -Force
-    $installedTui = $true
+foreach ($legacy in @("puptrw.exe", "puptr-gui.exe")) {
+    $legacyPath = Join-Path $InstallDir $legacy
+    if (Test-Path $legacyPath) {
+        Remove-Item $legacyPath -Force -ErrorAction SilentlyContinue
+    }
 }
 
 $pathAdded = $false
@@ -155,7 +144,7 @@ $shortcutCreated = $false
 if (-not $NoShortcut) {
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut($ShortcutPath)
-    $shortcut.TargetPath = Join-Path $InstallDir "puptrw.exe"
+    $shortcut.TargetPath = Join-Path $InstallDir "puptr.exe"
     $shortcut.WorkingDirectory = $InstallDir
     $shortcut.Description = "puptr — перевод выделенного текста"
     $shortcut.Save()
@@ -164,15 +153,7 @@ if (-not $NoShortcut) {
 
 Write-Host ""
 Write-Host "puptr установлен в: $InstallDir"
-Write-Host "  - puptrw.exe (фоновый запуск и системный трей)"
-Write-Host "  - puptr.exe  (CLI: detect, translate, engines, key, settings, desktop)"
-if ($installedGui) {
-    Write-Host "  - puptr-gui.exe (настройки Windows 11)"
-} elseif ($installedTui) {
-    Write-Host "  - puptr-tui.exe (настройки в терминале)"
-} else {
-    Write-Host "  - puptr-gui.exe не найден в $SourceDir (пункт «Настройки...» потребует его сборки)"
-}
+Write-Host "  - puptr.exe (трей, настройки и CLI: settings, detect, translate, engines, key, update)"
 if ($shortcutCreated) {
     Write-Host "Ярлык в меню «Пуск»: $ShortcutPath"
 }
@@ -180,4 +161,4 @@ if ($pathAdded) {
     Write-Host "Добавлено в пользовательский PATH (откройте новое окно терминала для запуска puptr)."
 }
 Write-Host ""
-Write-Host "Запуск без консоли: `"$InstallDir\puptrw.exe`""
+Write-Host "Запуск без консоли: `"$InstallDir\puptr.exe`""

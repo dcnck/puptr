@@ -35,7 +35,7 @@ OutputBaseFilename=puptr-{#AppVersion}-windows-x64-setup
 SetupIconFile=..\..\assets\puptr.ico
 WizardSmallImageFile=..\..\assets\wizard-small.bmp
 WizardImageFile=..\..\assets\wizard-banner.bmp
-UninstallDisplayIcon={app}\puptrw.exe
+UninstallDisplayIcon={app}\puptr.exe
 UninstallDisplayName=puptr
 Compression=lzma2/max
 SolidCompression=yes
@@ -71,25 +71,27 @@ Name: "autostart"; Description: "{cm:TaskAutostart}"; Flags: checkedonce
 Name: "addpath"; Description: "{cm:TaskAddPath}"; Flags: checkedonce
 Name: "desktopicon"; Description: "{cm:TaskDesktopIcon}"; Flags: unchecked
 
+[InstallDelete]
+Type: files; Name: "{app}\puptrw.exe"
+Type: files; Name: "{app}\puptr-gui.exe"
+
 [Files]
 Source: "{#SourceDir}\puptr.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourceDir}\puptrw.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourceDir}\puptr-gui.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\puptr"; Filename: "{app}\puptrw.exe"; WorkingDir: "{app}"; Comment: "puptr — instant selection & screen translator"
-Name: "{userprograms}\puptr Settings"; Filename: "{app}\puptr-gui.exe"; WorkingDir: "{app}"
-Name: "{userdesktop}\puptr"; Filename: "{app}\puptrw.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userprograms}\puptr"; Filename: "{app}\puptr.exe"; WorkingDir: "{app}"; Comment: "puptr — instant selection & screen translator"
+Name: "{userprograms}\puptr Settings"; Filename: "{app}\puptr.exe"; Parameters: "settings"; WorkingDir: "{app}"
+Name: "{userdesktop}\puptr"; Filename: "{app}\puptr.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "puptr"; ValueData: """{app}\puptrw.exe"""; Flags: uninsdeletevalue; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "puptr"; ValueData: """{app}\puptr.exe"""; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\puptrw.exe"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\puptr.exe"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait postinstall skipifsilent
 ; При тихом самообновлении из самой программы передаём /LAUNCHAFTERUPDATE,
 ; чтобы puptr сразу перезапустился в трее (для winget upgrade /VERYSILENT этот флаг не передаётся).
-Filename: "{app}\puptrw.exe"; Flags: nowait skipifnotsilent; Check: ShouldLaunchAfterSilentUpdate
+Filename: "{app}\puptr.exe"; Flags: nowait skipifnotsilent; Check: ShouldLaunchAfterSilentUpdate
 
 [Code]
 function ShouldLaunchAfterSilentUpdate(): Boolean;

@@ -29,10 +29,8 @@ Write-Host "==> Релизная сборка puptr v$Version" -ForegroundColor 
 if (-not $SkipBuild) {
     Push-Location $RepoRoot
     try {
-        cargo build --release --locked -p puptr -p puptr-gui
-        if ($LASTEXITCODE -ne 0) { throw "Ошибка сборки puptr / puptr-gui" }
-        cargo build --release --locked -p puptr-platform --features win-launcher --bin puptrw
-        if ($LASTEXITCODE -ne 0) { throw "Ошибка сборки puptrw" }
+        cargo build --release --locked -p puptr
+        if ($LASTEXITCODE -ne 0) { throw "Ошибка сборки puptr" }
     } finally {
         Pop-Location
     }
@@ -40,9 +38,7 @@ if (-not $SkipBuild) {
 
 $ReleaseDir = Join-Path $RepoRoot "target\release"
 $Binaries = @(
-    (Join-Path $ReleaseDir "puptr.exe"),
-    (Join-Path $ReleaseDir "puptrw.exe"),
-    (Join-Path $ReleaseDir "puptr-gui.exe")
+    (Join-Path $ReleaseDir "puptr.exe")
 )
 foreach ($bin in $Binaries) {
     if (-not (Test-Path $bin)) {

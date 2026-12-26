@@ -102,7 +102,6 @@ jobs:
       - name: Clippy
         run: |
           cargo clippy -p puptr -p puptr-platform -p puptr-core -p puptr-tui -p puptr-gui --all-targets --locked -- -D warnings
-          cargo clippy -p puptr-platform --features win-launcher --bin puptrw --locked -- -D warnings
           cargo clippy -p puptr-popup --lib --locked -- -D warnings
 
       - name: Тесты
@@ -112,8 +111,7 @@ jobs:
 
       - name: Сборка для smoke и GUI/TUI
         run: |
-          cargo build -p puptr -p puptr-gui -p puptr-tui --locked
-          cargo build -p puptr-platform --features win-launcher --bin puptrw --locked
+          cargo build -p puptr -p puptr-tui --locked
 
       - name: Smoke — форматирование и TUI --dump
         shell: pwsh

@@ -104,8 +104,7 @@ Requires **Rust 1.85+** (edition 2024):
 
 ```powershell
 # Windows 11 (MSVC toolchain)
-cargo build --release --locked -p puptr -p puptr-gui
-cargo build --release --locked -p puptr-platform --features win-launcher --bin puptrw
+cargo build --release --locked -p puptr
 .\scripts\install.ps1
 ```
 

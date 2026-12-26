@@ -149,8 +149,8 @@ pub fn update_staging_dir() -> PathBuf {
 /// Запустить проверенный по SHA-256 `setup.exe` в тихом режиме (без мастера и UAC).
 ///
 /// После возврата `Ok(())` вызывающий процесс должен завершиться сам —
-/// установщик также страховочно закрывает `puptr.exe` / `puptr-gui.exe` / `puptrw.exe`,
-/// заменяет файлы и автоматически перезапускает `puptrw.exe` в трее.
+/// установщик также страховочно закрывает `puptr.exe` (и старые `puptr-gui.exe` / `puptrw.exe`),
+/// заменяет файлы и автоматически перезапускает `puptr.exe` в трее.
 pub fn launch_silent_setup(setup_exe: &Path) -> Result<()> {
     if !setup_exe.is_file() {
         bail!("файл установщика не найден: {}", setup_exe.display());
@@ -206,10 +206,17 @@ if (Test-Path -LiteralPath $stage) {
 }
 Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
 
-foreach ($name in @('puptr.exe','puptrw.exe','puptr-gui.exe','LICENSE')) {
+foreach ($name in @('puptr.exe','LICENSE')) {
     $src = Join-Path $stage $name
     if (Test-Path -LiteralPath $src) {
         Copy-Item -LiteralPath $src -Destination (Join-Path $target $name) -Force
+    }
+}
+
+foreach ($legacy in @('puptrw.exe','puptr-gui.exe')) {
+    $legacyPath = Join-Path $target $legacy
+    if (Test-Path -LiteralPath $legacyPath) {
+        Remove-Item -LiteralPath $legacyPath -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -221,7 +228,7 @@ if ((Test-Path -LiteralPath $srcLangs) -and (Test-Path -LiteralPath $dstLangs)) 
     }
 }
 
-$launcher = Join-Path $target 'puptrw.exe'
+$launcher = Join-Path $target 'puptr.exe'
 if (Test-Path -LiteralPath $launcher) {
     Start-Process -FilePath $launcher -WorkingDirectory $target
 }
@@ -232,7 +239,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 "#
 }
 
-/// Запустить фоновую замену файлов из проверенного `portable.zip` и перезапустить `puptrw.exe`.
+/// Запустить фоновую замену файлов из проверенного `portable.zip` и перезапустить `puptr.exe`.
 pub fn launch_portable_swap(zip_path: &Path, target_dir: &Path) -> Result<()> {
     if !zip_path.is_file() {
         bail!("архив обновления не найден: {}", zip_path.display());
@@ -308,6 +315,7 @@ mod tests {
         assert!(script.contains("Get-ChildItem -LiteralPath $srcLangs"));
         assert!(script.contains("Copy-Item -LiteralPath $_.FullName"));
         assert!(script.contains("Remove-Item -LiteralPath $PSCommandPath"));
-        assert!(script.contains("puptrw.exe"));
+        assert!(script.contains("Join-Path $target 'puptr.exe'"));
+        assert!(script.contains("foreach ($legacy in @('puptrw.exe','puptr-gui.exe'))"));
     }
 }

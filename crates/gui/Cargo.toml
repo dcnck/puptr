@@ -22,6 +22,10 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[lib]
+name = "puptr_gui"
+path = "src/lib.rs"
+
 [[bin]]
 name = "puptr-gui"
 path = "src/main.rs"
