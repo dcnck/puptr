@@ -3,6 +3,22 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 нумерация — [SemVer](https://semver.org/lang/ru/).
 
+## [0.2.5] — 2026-12-27
+
+### Fixes & Improvements (Windows 11)
+
+- **Circle gesture detector overhaul** — replaced the angle-only heuristic with strict geometric loop/area/corner validation using Win32 event timestamps (`MSLLHOOKSTRUCT.time`), DPI-aware scaling, pause reset, drag/double-click separation, and held-modifier/window-identity guards. Straight lines, diagonal back-and-forth dashes, sharp polygons, and casual cursor movements no longer trigger false translations.
+- **Auto-insert & clipboard safety** — pending auto-insert is now canceled immediately on mouse click, new selection, key press, or disabling auto-insert; user clipboard contents are preserved if auto-insert is declined or paste fails; stale OCR results are dropped when hiding the popup or starting another action.
+- **Settings & tray reliability** — quitting `puptr` from the tray now cleanly closes an open Settings window; 3-way config merging prevents overwriting concurrent tray/disk edits; extra fallback engines beyond the top two are preserved; failed toggle saves revert visually; LibreTranslate connection tests use unsaved API keys; hotkey availability probes handle out-of-order responses; fallback routing is preserved when switching target languages.
+- **Linux CI** — fixed the `puptr-gui` non-Windows stub signature and `interaction_contracts.py` crate path rewrite.
+
+### Исправления и улучшения (Windows 11)
+
+- **Новый распознаватель кругового жеста** — прежняя эвристика по углу заменена на строгую геометрическую проверку петли, площади и углов с оригинальными метками времени Win32 (`MSLLHOOKSTRUCT.time`), учётом DPI-масштаба, сбросом паузы, разделением перетаскивания и двойного щелчка, а также проверкой активного окна и зажатых клавиш/кнопок мыши. Прямые и диагональные чёрточки туда-сюда, острые углы и случайные движения курсора больше не вызывают ложные срабатывания.
+- **Безопасность автовставки и буфера обмена** — ожидающая автовставка немедленно отменяется при клике мыши, новом выделении, нажатии клавиши или выключении автовставки; буфер обмена пользователя сохраняется при отказе от вставки или ошибке; устаревшие результаты OCR сбрасываются при скрытии облачка или запуске другого действия.
+- **Надёжность Настроек и трея** — при выходе из `puptr` через трей открытое окно Настроек теперь корректно закрывается; 3-стороннее слияние конфига не затирает параллельные правки из трея и с диска; сохраняются дополнительные резервные движки после первых двух; неудачные переключения тумблеров визуально откатываются; тест подключения LibreTranslate учитывает несохранённый API-ключ; проверка хоткеев защищена от гонок ответов; сохраняется резервный движок при смене целевого языка.
+- **Linux CI** — исправлена сигнатура не-Windows заглушки `puptr-gui` и переписывание пути к `puptr-gui` в `interaction_contracts.py`.
+
 ## [0.2.4] — 2026-12-27
 
 ### Highlights (Windows 11)
