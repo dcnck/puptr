@@ -5,6 +5,10 @@
 <h1 align="center">puptr</h1>
 
 <p align="center">
+  Instant cursor-popup translator &amp; offline screen OCR for <strong>Windows 11</strong> and <strong>Linux (Wayland)</strong>.
+</p>
+
+<p align="center">
   <strong>English</strong> · <a href="README.ru.md">Русский</a>
 </p>
 
@@ -15,25 +19,33 @@
   <img src="https://img.shields.io/badge/platform-Windows%2011%20%7C%20Linux%20Wayland-2ea44f?style=flat-square" alt="Platform" />
 </p>
 
-> Fast, native Rust translator for selected text and screen regions (offline OCR) on **Windows 11** and **Linux (Wayland / Hyprland)**.
-> Foreign text appears in a lightweight **non-focus-stealing bubble near your cursor**; text in your native language is translated and **safely replaced in place** right inside your input field.
-
-Built as a fast, self-contained modern alternative to `QTranslate` (Windows) and ad-hoc translation scripts (Linux) — single native binary, no Python/Electron bloat.
+<p align="center">
+  <a href="#installation-windows-11">Download (Windows 11)</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#installation-linux--wayland">Linux</a> ·
+  <a href="#feedback--bug-reports">Feedback</a>
+</p>
 
 <p align="center">
-  <img src="assets/screenshots/appearance.png" alt="puptr — Bubble Appearance & Themes" width="840" />
+  <img src="assets/screenshots/hero.png" alt="puptr in action — cursor popup, in-place replace, and offline screen OCR" width="880" />
 </p>
 
 ---
 
-## Features
+## How it works
 
-- **Smart Selection Translation (`Alt+X`)** — automatically detects the language: translates foreign text into a cursor popup without stealing focus, or translates and replaces your native-language draft in place with window-focus and clipboard safety checks.
-- **Offline Screen & Image OCR (`Ctrl+Alt+Q`, Windows 11)** — drag a rectangle anywhere on screen (like Snipping Tool) or translate a copied screenshot (`Ctrl+Alt+C`) using built-in Windows 11 WinRT OCR (100% offline, ~100 KB overhead).
-- **Compact Binary (~10 MB) & 63 Languages** — `ru`, `en`, `uk` are built in; 60 compact language detection packs (6–65 KB each) can be installed or removed in 1 click directly from Settings (or loaded offline from `langpacks/`).
-- **Flexible Engines (Cloud, LLM & Air-Gapped Offline)** — free (`Mozhi`, `Google`), LLM providers (`OpenAI`, `ChatGPT OAuth`, `Gemini`, `OpenRouter`, `OpenCode`, local `Ollama`, `LM Studio`, `llama.cpp`, `vLLM`), plus **100% offline / closed-perimeter** engines (`LibreTranslate`, pure-Rust `StarDict` dictionaries, `GoldenDict` integration).
-- **Native Windows 11 Experience** — Fluent UI settings window (`en` / `ru` / `uk`), system tray, bubble themes (`Fluent`, `Fantasy`, `Minimal`), inline engine switcher, optional mouse-selection cloud button, and built-in 1-click self-updater with mandatory `SHA-256` verification.
-- **Secure Credential Storage** — API keys and OAuth tokens are stored exclusively in the OS keyring (Windows Credential Manager / Linux Secret Service) and never written to `config.toml`.
+1. **Read foreign text (`Alt+X`)** — select text in any app and get a lightweight, non-focus-stealing bubble right near your cursor.
+2. **Reply in any language (`Alt+X`)** — select your native-language draft and replace it in place inside the input field with focus & clipboard safety checks.
+3. **Translate images & UI (`Ctrl+Alt+Q` / `Ctrl+Alt+C`)** — drag a screen region or press on a copied screenshot using built-in Windows 11 OCR (100% offline).
+
+## Highlights
+
+- **Single ~10 MB native Rust binary** — fast startup, zero Python/Electron bloat.
+- **63 languages on demand** — `en`, `ru`, `uk` built in; 60 tiny `.lp` packs (6–65 KB) install or remove in 1 click from Settings.
+- **Cloud, LLM & air-gapped offline** — `Mozhi`, `Google`, `OpenAI`, `ChatGPT OAuth`, `Gemini`, `OpenRouter`, local `Ollama`/`LM Studio`/`llama.cpp`/`vLLM`, plus offline `LibreTranslate`, `StarDict`, and `GoldenDict`.
+- **Native Windows 11 Fluent UI** — `en` / `ru` / `uk` interface, system tray, bubble themes, mouse-selection button, and 1-click updater with `SHA-256` verification.
+- **OS keyring-only secrets** — API keys and OAuth tokens live in Windows Credential Manager / Linux Secret Service, never in `config.toml`.
 
 ---
 
@@ -41,7 +53,7 @@ Built as a fast, self-contained modern alternative to `QTranslate` (Windows) and
 
 | | |
 | :---: | :---: |
-| <img src="assets/screenshots/general.png" alt="Smart Translation & Behavior" width="460" /><br/>**Smart Translation & Behavior** | <img src="assets/screenshots/languages.png" alt="63 Compact Language Packs" width="460" /><br/>**63 Compact Language Packs** |
+| <img src="assets/screenshots/appearance.png" alt="Bubble Appearance & Themes" width="460" /><br/>**Bubble Appearance & Themes** | <img src="assets/screenshots/languages.png" alt="63 Compact Language Packs" width="460" /><br/>**63 Compact Language Packs** |
 | <img src="assets/screenshots/engines.png" alt="Free, LLM & Local Engines" width="460" /><br/>**Free, LLM & Local Engines** | <img src="assets/screenshots/hotkeys.png" alt="Global Hotkeys & Offline OCR" width="460" /><br/>**Global Hotkeys & Offline OCR** |
 
 ---
@@ -50,14 +62,16 @@ Built as a fast, self-contained modern alternative to `QTranslate` (Windows) and
 
 ### Option 1 — Installer (Recommended)
 1. Download `puptr-<version>-windows-x64-setup.exe` from [GitHub Releases](https://github.com/dcnck/puptr/releases/latest).
-2. Run it — no administrator rights required. Installs to `%LOCALAPPDATA%\Programs\puptr`, adds Start Menu shortcuts, optional Windows autostart, and `puptr` CLI to your user `PATH`.
-3. Future updates install in 1 click from **Settings → Check for updates** (or `puptr update`) with `SHA-256` verification.
+2. Run it — no administrator rights required. Installs to `%LOCALAPPDATA%\Programs\puptr`, adds Start Menu shortcuts, optional autostart, and `puptr` CLI to your user `PATH`.
+3. Update later in 1 click from **Settings → Check for updates** (or `puptr update`) with mandatory `SHA-256` verification.
 
 ### Option 2 — Portable / Offline Archive
 Download `puptr-<version>-windows-x64-portable.zip` from [GitHub Releases](https://github.com/dcnck/puptr/releases/latest) — includes all 63 offline language packs in `langpacks/` for air-gapped environments.
 
+> [!NOTE]
+> Release binaries are not code-signed yet, so Windows SmartScreen may show an *"Unknown publisher"* prompt on first launch. Click **More info → Run anyway** only after verifying your download against `SHA256SUMS.txt` attached to the release.
+
 ### Default Windows 11 Hotkeys
-All hotkeys are customizable in Settings:
 
 | Hotkey | Action |
 |---|---|
@@ -69,7 +83,7 @@ All hotkeys are customizable in Settings:
 
 ---
 
-## Installation (Linux / Wayland / Hyprland)
+## Installation (Linux / Wayland)
 
 Requires Rust 1.85+ and Wayland (`wl-copy`, `hyprctl`):
 
@@ -77,13 +91,14 @@ Requires Rust 1.85+ and Wayland (`wl-copy`, `hyprctl`):
 ./install.sh
 ```
 
-Builds release binaries into `~/.local/bin`, sets up and enables the `puptr-daemon` user systemd service (warm TLS connections, in-memory cache, language detection), and prints ready-to-paste Hyprland keybindings.
-
-For detailed Linux configuration, themes, and CLI reference, see [README.ru.md](README.ru.md).
+Builds release binaries into `~/.local/bin`, enables the `puptr-daemon` user systemd service (warm TLS connections, cache, language detection), and prints ready-to-paste Hyprland keybindings. Full Linux guide: [README.ru.md](README.ru.md).
 
 ---
 
-## Building from Source
+## Development
+
+<details>
+<summary><strong>Building from Source</strong></summary>
 
 Requires **Rust 1.85+** (edition 2024):
 
@@ -100,9 +115,10 @@ cargo build --release --locked
 cargo test --locked
 ```
 
----
+</details>
 
-## Project Layout
+<details>
+<summary><strong>Project Layout</strong></summary>
 
 ```text
 puptr/
@@ -114,16 +130,17 @@ puptr/
 │   ├── tui/        # terminal settings UI (ratatui)
 │   ├── daemon/     # resident Linux daemon
 │   └── popup/      # Linux layer-shell popup renderer
-├── assets/         # icon, installer art, themes, and 63 compact language packs
+├── assets/         # icon, installer art, screenshots, themes, and 63 compact language packs
 ├── packaging/      # Inno Setup script & WinGet manifests
 └── scripts/        # installer, release builder, smoke & contract tests
 ```
+
+</details>
 
 ---
 
 ## Feedback & Bug Reports
 
-Found a bug or have an idea?
 - [Report a bug or suggest a feature](https://github.com/dcnck/puptr/issues/new/choose) (GitHub Issues — English or Russian)
 - [Questions & general discussion](https://github.com/dcnck/puptr/discussions) (GitHub Discussions)
 
