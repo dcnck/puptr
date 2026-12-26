@@ -1411,12 +1411,16 @@ pub struct OverlayWindow {
     prev_foreground: Cell<HWND>,
     esc_registered: Cell<bool>,
     mouse_hook: Cell<HHOOK>,
+    selection_watch: Cell<bool>,
+    popup_visible: Cell<bool>,
 }
 
 static DPI_ONCE: Once = Once::new();
 static CLASS_ONCE: Once = Once::new();
 static TASKBAR_CREATED_MSG: AtomicU32 = AtomicU32::new(0);
 static MOUSE_WATCH_HWND: AtomicIsize = AtomicIsize::new(0);
+static MOUSE_SELECTION_WATCH: AtomicBool = AtomicBool::new(false);
+static MOUSE_POPUP_VISIBLE: AtomicBool = AtomicBool::new(false);
 static MOUSE_BADGE_VISIBLE: AtomicBool = AtomicBool::new(false);
 static MOUSE_DOWN_X: AtomicI32 = AtomicI32::new(0);
 static MOUSE_DOWN_Y: AtomicI32 = AtomicI32::new(0);
@@ -1755,6 +1759,8 @@ impl OverlayWindow {
             prev_foreground: Cell::new(null_mut()),
             esc_registered: Cell::new(false),
             mouse_hook: Cell::new(null_mut()),
+            selection_watch: Cell::new(false),
+            popup_visible: Cell::new(false),
         };
 
         let mut warnings = Vec::new();
@@ -2012,6 +2018,8 @@ impl OverlayWindow {
                 self.register_esc_hotkey();
             }
         }
+        self.popup_visible.set(true);
+        self.sync_mouse_hook();
         Ok(())
     }
 
@@ -2076,7 +2084,9 @@ impl OverlayWindow {
     /// Скрыть окно, не разрушая его (хоткей продолжает работать).
     pub fn hide(&self) {
         self.unregister_esc_hotkey();
+        self.popup_visible.set(false);
         MOUSE_BADGE_VISIBLE.store(false, Ordering::Relaxed);
+        self.sync_mouse_hook();
         self.kill_copied_timer();
         self.set_interactive(false);
         // SAFETY: hwnd принадлежит этому окну.
@@ -2132,10 +2142,19 @@ impl OverlayWindow {
 
     /// Включить или выключить лёгкий низкоуровневый хук мыши для значка при выделении.
     ///
-    /// Когда настройка выключена (по умолчанию), хук не устанавливается вовсе.
+    /// Когда настройка выключена и облачко скрыто, хук не устанавливается вовсе.
     pub fn set_selection_watch(&self, enabled: bool) {
+        self.selection_watch.set(enabled);
+        self.sync_mouse_hook();
+    }
+
+    fn sync_mouse_hook(&self) {
+        let selection = self.selection_watch.get();
+        let visible = self.popup_visible.get();
+        MOUSE_SELECTION_WATCH.store(selection, Ordering::Relaxed);
+        MOUSE_POPUP_VISIBLE.store(visible, Ordering::Relaxed);
         let current = self.mouse_hook.get();
-        if enabled {
+        if selection || visible {
             if !current.is_null() {
                 return;
             }
@@ -2154,6 +2173,8 @@ impl OverlayWindow {
             }
         } else if !current.is_null() {
             MOUSE_WATCH_HWND.store(0, Ordering::Release);
+            MOUSE_SELECTION_WATCH.store(false, Ordering::Relaxed);
+            MOUSE_POPUP_VISIBLE.store(false, Ordering::Relaxed);
             MOUSE_BADGE_VISIBLE.store(false, Ordering::Relaxed);
             MOUSE_DOWN_ACTIVE.store(false, Ordering::Relaxed);
             // SAFETY: снимаем ранее установленный хук этим окном.
@@ -2424,7 +2445,9 @@ struct EventQueue {
 
 impl Drop for OverlayWindow {
     fn drop(&mut self) {
-        self.set_selection_watch(false);
+        self.selection_watch.set(false);
+        self.popup_visible.set(false);
+        self.sync_mouse_hook();
         if let Some(state) = self.tray.borrow_mut().take() {
             // SAFETY: убираем иконку из области уведомлений до уничтожения tray_hwnd.
             unsafe {
@@ -2734,33 +2757,40 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                 let x = info.pt.x;
                 let y = info.pt.y;
                 let msg = wparam as u32;
+                let selection_watch = MOUSE_SELECTION_WATCH.load(Ordering::Relaxed);
+                let popup_visible = MOUSE_POPUP_VISIBLE.load(Ordering::Relaxed);
+                let badge_visible = MOUSE_BADGE_VISIBLE.load(Ordering::Relaxed);
                 match msg {
                     WM_LBUTTONDOWN => {
-                        let prev_ms = MOUSE_LAST_UP_MS.load(Ordering::Relaxed);
-                        let dbl_ms = MOUSE_DBL_TIME_MS.load(Ordering::Relaxed);
-                        let dx = (x - MOUSE_LAST_UP_X.load(Ordering::Relaxed)).abs();
-                        let dy = (y - MOUSE_LAST_UP_Y.load(Ordering::Relaxed)).abs();
-                        let is_dbl = prev_ms != 0
-                            && info.time.wrapping_sub(prev_ms) <= dbl_ms
-                            && dx <= 5
-                            && dy <= 5;
-                        MOUSE_DOWN_X.store(x, Ordering::Relaxed);
-                        MOUSE_DOWN_Y.store(y, Ordering::Relaxed);
-                        MOUSE_DOWN_IS_DBL.store(is_dbl, Ordering::Relaxed);
-                        MOUSE_DOWN_ACTIVE.store(true, Ordering::Relaxed);
-                        // SAFETY: PostMessageW не блокирует хук.
-                        unsafe {
-                            PostMessageW(
-                                target as HWND,
-                                WM_APP_MOUSE_DOWN,
-                                0,
-                                pack_point_lparam(x, y),
-                            );
+                        if selection_watch {
+                            let prev_ms = MOUSE_LAST_UP_MS.load(Ordering::Relaxed);
+                            let dbl_ms = MOUSE_DBL_TIME_MS.load(Ordering::Relaxed);
+                            let dx = (x - MOUSE_LAST_UP_X.load(Ordering::Relaxed)).abs();
+                            let dy = (y - MOUSE_LAST_UP_Y.load(Ordering::Relaxed)).abs();
+                            let is_dbl = prev_ms != 0
+                                && info.time.wrapping_sub(prev_ms) <= dbl_ms
+                                && dx <= 5
+                                && dy <= 5;
+                            MOUSE_DOWN_X.store(x, Ordering::Relaxed);
+                            MOUSE_DOWN_Y.store(y, Ordering::Relaxed);
+                            MOUSE_DOWN_IS_DBL.store(is_dbl, Ordering::Relaxed);
+                            MOUSE_DOWN_ACTIVE.store(true, Ordering::Relaxed);
+                        }
+                        if selection_watch || popup_visible {
+                            // SAFETY: PostMessageW не блокирует хук.
+                            unsafe {
+                                PostMessageW(
+                                    target as HWND,
+                                    WM_APP_MOUSE_DOWN,
+                                    0,
+                                    pack_point_lparam(x, y),
+                                );
+                            }
                         }
                     }
                     WM_LBUTTONUP => {
                         let was_down = MOUSE_DOWN_ACTIVE.swap(false, Ordering::Relaxed);
-                        if was_down {
+                        if was_down && selection_watch {
                             let dx = x - MOUSE_DOWN_X.load(Ordering::Relaxed);
                             let dy = y - MOUSE_DOWN_Y.load(Ordering::Relaxed);
                             let is_drag = (dx as i64 * dx as i64 + dy as i64 * dy as i64)
@@ -2782,10 +2812,19 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                             }
                         }
                     }
-                    WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_MOUSEWHEEL
-                        if MOUSE_BADGE_VISIBLE.load(Ordering::Relaxed) =>
-                    {
-                        // SAFETY: скрываем значок при прокрутке или правом клике мимо.
+                    WM_RBUTTONDOWN | WM_MBUTTONDOWN if popup_visible || badge_visible => {
+                        // SAFETY: PostMessageW позволяет закрыть облачко или значок при клике мимо.
+                        unsafe {
+                            PostMessageW(
+                                target as HWND,
+                                WM_APP_MOUSE_DOWN,
+                                0,
+                                pack_point_lparam(x, y),
+                            );
+                        }
+                    }
+                    WM_MOUSEWHEEL if badge_visible => {
+                        // SAFETY: скрываем значок при прокрутке мимо.
                         unsafe {
                             PostMessageW(target as HWND, WM_APP_MOUSE_DISMISS, 0, 0);
                         }

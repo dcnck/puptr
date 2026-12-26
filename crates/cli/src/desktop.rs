@@ -1065,7 +1065,8 @@ impl DesktopApp {
             OverlayEvent::PickReadHotkey => self.on_pick_hotkey(window, OverlayMode::PickRead),
             OverlayEvent::TuiHotkey => self.open_settings(window),
             OverlayEvent::OcrHotkey => self.on_ocr_hotkey(window),
-            OverlayEvent::TrayClick { .. } => self.on_tray_click(window),
+            OverlayEvent::TrayClick { right: false } => self.open_settings(window),
+            OverlayEvent::TrayClick { right: true } => self.on_tray_click(window),
             OverlayEvent::UserSignal => self.on_user_signal(window),
             OverlayEvent::Click { x, y, right } => self.on_click(window, x, y, right),
             OverlayEvent::Move { x, y } => self.on_move(window, x, y),
@@ -2222,16 +2223,16 @@ impl DesktopApp {
     }
 
     fn on_mouse_down(&mut self, window: &OverlayWindow, x: i32, y: i32) {
-        if !self.config.desktop.selection_icon {
-            return;
-        }
         // Клик по нашему же окну облачка/значка не должен сбрасывать его до WM_LBUTTONUP.
         if window.contains_screen_point(x, y) {
             self.mouse_down_snapshot = None;
             return;
         }
-        if self.mode == OverlayMode::SelectionBadge && window.is_visible() {
+        if window.is_visible() {
             self.hide_popup(window);
+        }
+        if !self.config.desktop.selection_icon {
+            return;
         }
         self.mouse_down_snapshot = self
             .platform
