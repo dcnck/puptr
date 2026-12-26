@@ -46,7 +46,9 @@ use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD, REG_EXPAND_SZ, REG_SZ,
     RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Threading::{
+    CreateMutexW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
     SetProcessDpiAwarenessContext,
@@ -65,17 +67,17 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
-    DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GUI_INMENUMODE,
-    GUI_INMOVESIZE, GUI_POPUPMENUMODE, GUITHREADINFO, GWL_EXSTYLE, GWLP_USERDATA, GetClassNameW,
-    GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetMessageW, GetWindowLongPtrW,
-    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HHOOK, HICON, HMENU, HTCLIENT,
-    HWND_TOPMOST, ICONINFO, IDC_ARROW, IDI_APPLICATION, IsWindow, IsWindowVisible, KillTimer,
-    LLMHF_INJECTED, LoadCursorW, LoadIconW, MA_ACTIVATE, MA_NOACTIVATE, MF_CHECKED, MF_GRAYED,
-    MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MSLLHOOKSTRUCT, PostMessageW, PostQuitMessage,
-    RegisterClassExW, RegisterWindowMessageW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SW_SHOWNORMAL,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetTimer,
-    SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx, TranslateMessage, ULW_ALPHA,
+    DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW,
+    GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GUITHREADINFO, GWL_EXSTYLE, GWLP_USERDATA,
+    GetClassNameW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HHOOK, HICON,
+    HMENU, HTCLIENT, HWND_TOPMOST, ICONINFO, IDC_ARROW, IDI_APPLICATION, IsWindow, IsWindowVisible,
+    KillTimer, LLMHF_INJECTED, LoadCursorW, LoadIconW, MA_ACTIVATE, MA_NOACTIVATE, MF_CHECKED,
+    MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MSLLHOOKSTRUCT, PostMessageW,
+    PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE,
+    SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow,
+    SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_BOTTOMALIGN,
+    TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx, TranslateMessage, ULW_ALPHA,
     UnhookWindowsHookEx, UpdateLayeredWindow, WA_INACTIVE, WH_MOUSE_LL, WM_ACTIVATE, WM_APP,
     WM_CHAR, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN,
     WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
@@ -911,6 +913,77 @@ impl Drop for SingleInstanceGuard {
             // SAFETY: дескриптор принадлежит этому guard и освобождается при выходе.
             unsafe {
                 CloseHandle(self.handle);
+            }
+        }
+    }
+}
+
+const SETTINGS_WINDOW_TITLES: &[&str] = &[
+    "puptr — Настройки",
+    "puptr — Settings",
+    "puptr — Налаштування",
+];
+
+fn is_puptr_exe_path(candidate: &Path, current_exe: Option<&Path>) -> bool {
+    if let Some(cur) = current_exe {
+        if candidate
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&cur.to_string_lossy())
+        {
+            return true;
+        }
+    }
+    candidate
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.eq_ignore_ascii_case("puptr.exe") || name.eq_ignore_ascii_case("puptr-gui.exe")
+        })
+}
+
+fn is_puptr_process(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    // SAFETY: открываем процесс с минимальным правом только для чтения пути к исполняемому файлу.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return false;
+    }
+    let mut buf = vec![0u16; 1024];
+    let mut len = buf.len() as u32;
+    // SAFETY: передаём валидный буфер и размер.
+    let ok = unsafe { QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) };
+    // SAFETY: закрываем дескриптор процесса.
+    unsafe {
+        CloseHandle(handle);
+    }
+    if ok == 0 || len == 0 {
+        return false;
+    }
+    let exe_str = String::from_utf16_lossy(&buf[..len as usize]);
+    let current = std::env::current_exe().ok();
+    is_puptr_exe_path(Path::new(&exe_str), current.as_deref())
+}
+
+/// Мягко закрыть открытое окно настроек `puptr.exe settings` при выходе из трея.
+pub fn close_settings_window() {
+    for title in SETTINGS_WINDOW_TITLES {
+        let wide = encode_utf16_nul(title);
+        // SAFETY: FindWindowW безопасен для чтения по заголовку.
+        let hwnd = unsafe { FindWindowW(null(), wide.as_ptr()) };
+        if hwnd.is_null() {
+            continue;
+        }
+        let mut pid = 0u32;
+        // SAFETY: получаем PID владельца найденного окна.
+        unsafe {
+            GetWindowThreadProcessId(hwnd, &mut pid);
+        }
+        if is_puptr_process(pid) {
+            // SAFETY: PostMessageW потокобезопасно отправляет WM_CLOSE окну настроек.
+            unsafe {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
         }
     }
@@ -3231,5 +3304,26 @@ mod tests {
             got_tray_click,
             "WM_APP_TRAY через SendNotifyMessageW должен мгновенно будить цикл событий"
         );
+    }
+
+    #[test]
+    fn is_puptr_exe_path_matches_current_or_puptr_names_only() {
+        let cur = Path::new(r"C:\Apps\custom-puptr.exe");
+        assert!(is_puptr_exe_path(
+            Path::new(r"c:\apps\CUSTOM-PUPTR.EXE"),
+            Some(cur)
+        ));
+        assert!(is_puptr_exe_path(
+            Path::new(r"C:\Program Files\puptr\puptr.exe"),
+            Some(cur)
+        ));
+        assert!(is_puptr_exe_path(
+            Path::new(r"C:\Tools\puptr-gui.exe"),
+            None
+        ));
+        assert!(!is_puptr_exe_path(
+            Path::new(r"C:\Windows\System32\notepad.exe"),
+            Some(cur)
+        ));
     }
 }

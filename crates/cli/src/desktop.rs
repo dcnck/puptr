@@ -23,8 +23,9 @@ use puptr_platform::windows::{
     DesktopHotkeys, Hotkey, LayeredFrame, OverlayEvent, OverlayKey, OverlayWindow,
     SelectionCapture, SingleInstanceGuard, TrayAction, TrayMenuState, WakeHandle,
     any_input_button_or_modifier_down, app_icon_rgba, autostart_enabled, build_autostart_command,
-    find_goldendict, is_ignored_selection_target, is_system_light_theme, open_file_in_editor,
-    open_in_goldendict, parse_hotkey, resolve_ui_language, set_autostart, spawn_background,
+    close_settings_window, find_goldendict, is_ignored_selection_target, is_system_light_theme,
+    open_file_in_editor, open_in_goldendict, parse_hotkey, resolve_ui_language, set_autostart,
+    spawn_background,
 };
 use puptr_platform::windows_ocr::{
     self, CapturedImage, OcrOutput, capture_screen_region, read_clipboard_image,
@@ -1284,6 +1285,7 @@ impl DesktopApp {
                 }
             }
             TrayAction::Quit => {
+                close_settings_window();
                 window.wake_handle().quit();
             }
         }
