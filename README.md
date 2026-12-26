@@ -20,6 +20,10 @@
 
 Built as a fast, self-contained modern alternative to `QTranslate` (Windows) and ad-hoc translation scripts (Linux) — single native binary, no Python/Electron bloat.
 
+<p align="center">
+  <img src="assets/screenshots/appearance.png" alt="puptr — Bubble Appearance & Themes" width="840" />
+</p>
+
 ---
 
 ## Features
@@ -30,6 +34,15 @@ Built as a fast, self-contained modern alternative to `QTranslate` (Windows) and
 - **Flexible Engines (Cloud, LLM & Air-Gapped Offline)** — free (`Mozhi`, `Google`), LLM providers (`OpenAI`, `ChatGPT OAuth`, `Gemini`, `OpenRouter`, `OpenCode`, local `Ollama`, `LM Studio`, `llama.cpp`, `vLLM`), plus **100% offline / closed-perimeter** engines (`LibreTranslate`, pure-Rust `StarDict` dictionaries, `GoldenDict` integration).
 - **Native Windows 11 Experience** — Fluent UI settings window (`en` / `ru` / `uk`), system tray, bubble themes (`Fluent`, `Fantasy`, `Minimal`), inline engine switcher, optional mouse-selection cloud button, and built-in 1-click self-updater with mandatory `SHA-256` verification.
 - **Secure Credential Storage** — API keys and OAuth tokens are stored exclusively in the OS keyring (Windows Credential Manager / Linux Secret Service) and never written to `config.toml`.
+
+---
+
+## Screenshots
+
+| | |
+| :---: | :---: |
+| <img src="assets/screenshots/general.png" alt="Smart Translation & Behavior" width="460" /><br/>**Smart Translation & Behavior** | <img src="assets/screenshots/languages.png" alt="63 Compact Language Packs" width="460" /><br/>**63 Compact Language Packs** |
+| <img src="assets/screenshots/engines.png" alt="Free, LLM & Local Engines" width="460" /><br/>**Free, LLM & Local Engines** | <img src="assets/screenshots/hotkeys.png" alt="Global Hotkeys & Offline OCR" width="460" /><br/>**Global Hotkeys & Offline OCR** |
 
 ---
 
