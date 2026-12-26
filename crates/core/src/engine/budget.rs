@@ -8,6 +8,7 @@ use super::{Engine, Request};
 use crate::error::{CoreError, Result};
 
 pub const MT_TIMEOUT: Duration = Duration::from_secs(5);
+const MT_LONG_TIMEOUT: Duration = Duration::from_secs(15);
 pub const LLM_TIMEOUT: Duration = Duration::from_secs(60);
 pub use crate::TRANSLATION_TIMEOUT;
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -38,6 +39,8 @@ impl TranslationBudget {
         }
         let per_engine = if engine.id() == "llm" {
             LLM_TIMEOUT
+        } else if super::url_encoded_len(&request.text) > 3_000 {
+            MT_LONG_TIMEOUT
         } else {
             MT_TIMEOUT
         };

@@ -356,9 +356,15 @@ struct TranslationOutput {
     fallback_from: Option<(String, String)>,
 }
 
+#[derive(Debug)]
+struct TranslationError {
+    message: String,
+    engine: Option<String>,
+}
+
 struct Update {
     id: u64,
-    result: std::result::Result<TranslationOutput, String>,
+    result: std::result::Result<TranslationOutput, TranslationError>,
 }
 
 struct OcrUpdate {
@@ -580,15 +586,19 @@ async fn translate_once(
     order: &[String],
     text: &str,
     target: &str,
-) -> std::result::Result<TranslationOutput, String> {
+) -> std::result::Result<TranslationOutput, TranslationError> {
     let request = Request::new(text, Lang::auto(), Lang::new(target));
     let budget = engine::TranslationBudget::default();
     let mut last_error = None;
+    let mut last_engine = None;
     let mut primary_failure: Option<(String, String)> = None;
 
     for (idx, id) in order.iter().enumerate() {
         if budget.exhausted() {
-            return Err("исчерпан общий бюджет перевода".into());
+            return Err(TranslationError {
+                message: "исчерпан общий бюджет перевода".into(),
+                engine: last_engine,
+            });
         }
         let Some(engine) = registry.get(id) else {
             let msg = format!("движок «{id}» не найден");
@@ -596,6 +606,7 @@ async fn translate_once(
                 primary_failure = Some((id.clone(), msg.clone()));
             }
             last_error = Some(msg);
+            last_engine = Some(id.clone());
             continue;
         };
         match budget.run(engine, &request).await {
@@ -612,11 +623,15 @@ async fn translate_once(
                     primary_failure = Some((id.clone(), msg.clone()));
                 }
                 last_error = Some(msg);
+                last_engine = Some(id.clone());
             }
         }
     }
 
-    Err(last_error.unwrap_or_else(|| "нет доступных движков".into()))
+    Err(TranslationError {
+        message: last_error.unwrap_or_else(|| "нет доступных движков".into()),
+        engine: last_engine,
+    })
 }
 
 fn parse_optional_hotkey(spec: &str) -> Result<Option<Hotkey>> {
@@ -1960,12 +1975,13 @@ impl DesktopApp {
                     };
                     self.status_hint = fallback_notice;
                 }
-                Err(message) => {
-                    self.log_diag(&format!("translate: err ({message})"));
-                    self.translated = self.ui_lang().translate_error(&message);
-                    if self.engine.is_empty() {
-                        self.engine = self.requested_engine.clone().unwrap_or_default();
-                    }
+                Err(err) => {
+                    self.log_diag(&format!("translate: err ({})", err.message));
+                    self.translated = self.ui_lang().translate_error(&err.message);
+                    self.engine = err
+                        .engine
+                        .or_else(|| self.requested_engine.clone())
+                        .unwrap_or_default();
                     self.copy_enabled = false;
                     self.source_enabled =
                         !self.original.is_empty() && engine_menu_items(&self.config).len() > 1;

@@ -124,7 +124,9 @@ const MENU_CMD_TRANSLATE_SCREEN: u32 = 7;
 const CLIPBOARD_RETRIES: usize = 15;
 const CLIPBOARD_RETRY_DELAY: Duration = Duration::from_millis(10);
 const MAX_SNAPSHOT_BYTES: usize = 1024 * 1024;
-const SELECTION_COPY_WAIT: Duration = Duration::from_millis(350);
+const SELECTION_COPY_WAIT: Duration = Duration::from_millis(700);
+const CLIPBOARD_SETTLE_WAIT: Duration = Duration::from_millis(100);
+const CLIPBOARD_SETTLE_STEP: Duration = Duration::from_millis(10);
 const SHORTCUT_STAGE_DELAY: Duration = Duration::from_millis(15);
 const POLL_STEP: Duration = Duration::from_millis(5);
 
@@ -282,11 +284,16 @@ impl Windows {
 
         let deadline = Instant::now() + SELECTION_COPY_WAIT;
         let mut changed = false;
+        let mut ticks = 0u32;
         while Instant::now() < deadline {
             // SAFETY: опрашиваем изменение счётчика буфера после Ctrl+C.
             if unsafe { GetClipboardSequenceNumber() } != seq_before {
                 changed = true;
                 break;
+            }
+            ticks += 1;
+            if ticks % 10 == 0 && self.active_window().as_ref() != Some(&window_before) {
+                return SelectionCapture::Empty;
             }
             std::thread::sleep(POLL_STEP);
         }
@@ -295,7 +302,20 @@ impl Windows {
             return SelectionCapture::Empty;
         }
 
-        let captured = read_clipboard_text_raw(None);
+        let mut captured = read_clipboard_text_raw(None);
+        if captured.is_none() {
+            let settle_deadline = Instant::now() + CLIPBOARD_SETTLE_WAIT;
+            while Instant::now() < settle_deadline {
+                if self.active_window().as_ref() != Some(&window_before) {
+                    return SelectionCapture::Empty;
+                }
+                std::thread::sleep(CLIPBOARD_SETTLE_STEP);
+                captured = read_clipboard_text_raw(None);
+                if captured.is_some() {
+                    break;
+                }
+            }
+        }
         if let Some(previous) = previous_clipboard {
             let _ = write_clipboard_text_private(&previous);
         }
@@ -1528,11 +1548,11 @@ static MOUSE_LAST_MOVE_MS: AtomicU32 = AtomicU32::new(0);
 static MOUSE_DOWN_X: AtomicI32 = AtomicI32::new(0);
 static MOUSE_DOWN_Y: AtomicI32 = AtomicI32::new(0);
 static MOUSE_DOWN_ACTIVE: AtomicBool = AtomicBool::new(false);
-static MOUSE_DOWN_IS_DBL: AtomicBool = AtomicBool::new(false);
+static MOUSE_DOWN_STREAK: AtomicU32 = AtomicU32::new(0);
+static MOUSE_CLICK_STREAK: AtomicU32 = AtomicU32::new(0);
 static MOUSE_LAST_UP_X: AtomicI32 = AtomicI32::new(0);
 static MOUSE_LAST_UP_Y: AtomicI32 = AtomicI32::new(0);
 static MOUSE_LAST_UP_MS: AtomicU32 = AtomicU32::new(0);
-static MOUSE_LAST_UP_VALID: AtomicBool = AtomicBool::new(false);
 static MOUSE_DBL_TIME_MS: AtomicU32 = AtomicU32::new(500);
 const CLASS_NAME: &[u16] = &[
     b'P' as u16,
@@ -2293,7 +2313,8 @@ impl OverlayWindow {
             MOUSE_GESTURE_ARMED.store(false, Ordering::Relaxed);
             MOUSE_LAST_MOVE_MS.store(0, Ordering::Relaxed);
             MOUSE_DOWN_ACTIVE.store(false, Ordering::Relaxed);
-            MOUSE_LAST_UP_VALID.store(false, Ordering::Relaxed);
+            MOUSE_DOWN_STREAK.store(0, Ordering::Relaxed);
+            MOUSE_CLICK_STREAK.store(0, Ordering::Relaxed);
             // SAFETY: снимаем ранее установленный хук этим окном.
             unsafe {
                 UnhookWindowsHookEx(current);
@@ -2883,6 +2904,36 @@ fn pack_point_lparam(x: i32, y: i32) -> LPARAM {
     (lx | (ly << 16)) as LPARAM
 }
 
+fn resolve_click_down(
+    prev_streak: u32,
+    prev_ms: u32,
+    prev: (i32, i32),
+    dbl_ms: u32,
+    time: u32,
+    cur: (i32, i32),
+) -> u32 {
+    if prev_streak > 0
+        && time.wrapping_sub(prev_ms) <= dbl_ms
+        && (cur.0 - prev.0).abs() <= 5
+        && (cur.1 - prev.1).abs() <= 5
+    {
+        prev_streak + 1
+    } else {
+        1
+    }
+}
+
+/// Возвращает `(select_triggered, next_click_streak)`.
+fn resolve_click_up(is_drag: bool, down_streak: u32) -> (bool, u32) {
+    if is_drag {
+        (true, 0)
+    } else if down_streak >= 2 {
+        (true, if down_streak == 2 { 2 } else { 0 })
+    } else {
+        (false, 1)
+    }
+}
+
 unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && lparam != 0 {
         let target = MOUSE_WATCH_HWND.load(Ordering::Acquire);
@@ -2917,18 +2968,22 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                     }
                     WM_LBUTTONDOWN => {
                         if selection_watch {
-                            let prev_valid = MOUSE_LAST_UP_VALID.load(Ordering::Relaxed);
+                            let prev_streak = MOUSE_CLICK_STREAK.load(Ordering::Relaxed);
                             let prev_ms = MOUSE_LAST_UP_MS.load(Ordering::Relaxed);
+                            let prev_x = MOUSE_LAST_UP_X.load(Ordering::Relaxed);
+                            let prev_y = MOUSE_LAST_UP_Y.load(Ordering::Relaxed);
                             let dbl_ms = MOUSE_DBL_TIME_MS.load(Ordering::Relaxed);
-                            let dx = (x - MOUSE_LAST_UP_X.load(Ordering::Relaxed)).abs();
-                            let dy = (y - MOUSE_LAST_UP_Y.load(Ordering::Relaxed)).abs();
-                            let is_dbl = prev_valid
-                                && info.time.wrapping_sub(prev_ms) <= dbl_ms
-                                && dx <= 5
-                                && dy <= 5;
+                            let streak = resolve_click_down(
+                                prev_streak,
+                                prev_ms,
+                                (prev_x, prev_y),
+                                dbl_ms,
+                                info.time,
+                                (x, y),
+                            );
                             MOUSE_DOWN_X.store(x, Ordering::Relaxed);
                             MOUSE_DOWN_Y.store(y, Ordering::Relaxed);
-                            MOUSE_DOWN_IS_DBL.store(is_dbl, Ordering::Relaxed);
+                            MOUSE_DOWN_STREAK.store(streak, Ordering::Relaxed);
                             MOUSE_DOWN_ACTIVE.store(true, Ordering::Relaxed);
                         }
                         if selection_watch || popup_visible || pending_insert || gesture_armed {
@@ -2950,9 +3005,15 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                             let dy = y - MOUSE_DOWN_Y.load(Ordering::Relaxed);
                             let is_drag = (dx as i64 * dx as i64 + dy as i64 * dy as i64)
                                 >= (MOUSE_DRAG_MIN_PX as i64 * MOUSE_DRAG_MIN_PX as i64);
-                            let is_dbl = MOUSE_DOWN_IS_DBL.swap(false, Ordering::Relaxed);
-                            if is_drag || is_dbl {
-                                MOUSE_LAST_UP_VALID.store(false, Ordering::Relaxed);
+                            let down_streak = MOUSE_DOWN_STREAK.swap(0, Ordering::Relaxed);
+                            let (select, next_streak) = resolve_click_up(is_drag, down_streak);
+                            MOUSE_CLICK_STREAK.store(next_streak, Ordering::Relaxed);
+                            if !is_drag {
+                                MOUSE_LAST_UP_X.store(x, Ordering::Relaxed);
+                                MOUSE_LAST_UP_Y.store(y, Ordering::Relaxed);
+                                MOUSE_LAST_UP_MS.store(info.time, Ordering::Relaxed);
+                            }
+                            if select {
                                 MOUSE_LAST_MOVE_MS.store(info.time, Ordering::Relaxed);
                                 // SAFETY: PostMessageW доставляет событие выделения в основной цикл.
                                 unsafe {
@@ -2963,11 +3024,6 @@ unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARA
                                         pack_point_lparam(x, y),
                                     );
                                 }
-                            } else {
-                                MOUSE_LAST_UP_X.store(x, Ordering::Relaxed);
-                                MOUSE_LAST_UP_Y.store(y, Ordering::Relaxed);
-                                MOUSE_LAST_UP_MS.store(info.time, Ordering::Relaxed);
-                                MOUSE_LAST_UP_VALID.store(true, Ordering::Relaxed);
                             }
                         }
                     }
@@ -3325,5 +3381,41 @@ mod tests {
             Path::new(r"C:\Windows\System32\notepad.exe"),
             Some(cur)
         ));
+    }
+
+    #[test]
+    fn click_streak_handles_single_double_triple_fourth_and_drag() {
+        // 1st click: no select, streak becomes 1.
+        let s1 = resolve_click_down(0, 0, (0, 0), 500, 1000, (100, 100));
+        assert_eq!(s1, 1);
+        assert_eq!(resolve_click_up(false, s1), (false, 1));
+
+        // 2nd click within double-click window: select, streak stays 2 for triple-click.
+        let s2 = resolve_click_down(1, 1000, (100, 100), 500, 1200, (102, 99));
+        assert_eq!(s2, 2);
+        assert_eq!(resolve_click_up(false, s2), (true, 2));
+
+        // 3rd click (paragraph select): select, streak resets to 0.
+        let s3 = resolve_click_down(2, 1200, (102, 99), 500, 1400, (101, 101));
+        assert_eq!(s3, 3);
+        assert_eq!(resolve_click_up(false, s3), (true, 0));
+
+        // 4th click starts fresh: no select, streak 1.
+        let s4 = resolve_click_down(0, 1400, (101, 101), 500, 1600, (101, 101));
+        assert_eq!(s4, 1);
+        assert_eq!(resolve_click_up(false, s4), (false, 1));
+
+        // Drag triggers select and resets streak so following click is a fresh single click.
+        assert_eq!(resolve_click_up(true, 1), (true, 0));
+        assert_eq!(
+            resolve_click_down(0, 1600, (101, 101), 500, 1700, (101, 101)),
+            1
+        );
+
+        // Click elsewhere (> 5 px) resets streak.
+        assert_eq!(
+            resolve_click_down(2, 1200, (100, 100), 500, 1350, (120, 100)),
+            1
+        );
     }
 }

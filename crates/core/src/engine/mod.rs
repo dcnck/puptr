@@ -136,6 +136,250 @@ pub(crate) fn redact_http(err: reqwest::Error) -> crate::error::CoreError {
     crate::error::CoreError::Http(err.without_url())
 }
 
+/// Длина строки после percent-кодирования в URL query parameter.
+///
+/// ASCII-буквы, цифры и `-._~` занимают 1 байт, любой другой байт UTF-8 — 3 (`%XX`).
+pub(crate) fn url_encoded_len(s: &str) -> usize {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+                1
+            } else {
+                3
+            }
+        })
+        .sum()
+}
+
+/// Разбить текст на пары `(фрагмент, разделитель)` так, чтобы кодированная длина
+/// каждого фрагмента не превышала `max_encoded_len`, а склейка `фрагмент + разделитель`
+/// побайтно совпадала с исходным `text`.
+pub(crate) fn split_for_url_budget(text: &str, max_encoded_len: usize) -> Vec<(&str, &str)> {
+    if text.is_empty() || max_encoded_len == 0 || url_encoded_len(text) <= max_encoded_len {
+        return vec![(text, "")];
+    }
+
+    let units = split_units_hierarchical(text, max_encoded_len, 0);
+    merge_units_to_budget(text, units, max_encoded_len)
+}
+
+fn split_units_hierarchical(text: &str, max_encoded_len: usize, level: u8) -> Vec<(&str, &str)> {
+    if text.is_empty() || url_encoded_len(text) <= max_encoded_len {
+        return vec![(text, "")];
+    }
+    let raw: Vec<(&str, &str)> = match level {
+        0 => split_by_paragraph_breaks(text),
+        1 => split_by_line_breaks(text),
+        2 => split_by_sentences(text),
+        3 => split_by_whitespace(text),
+        _ => return split_by_chars(text, max_encoded_len),
+    };
+    if raw.len() == 1 {
+        return split_units_hierarchical(text, max_encoded_len, level + 1);
+    }
+    let mut out = Vec::new();
+    for (part, sep) in raw {
+        if url_encoded_len(part) <= max_encoded_len {
+            out.push((part, sep));
+        } else {
+            let mut sub = split_units_hierarchical(part, max_encoded_len, level + 1);
+            if let Some(last) = sub.last_mut() {
+                last.1 = sep;
+            }
+            out.extend(sub);
+        }
+    }
+    out
+}
+
+fn split_by_paragraph_breaks(text: &str) -> Vec<(&str, &str)> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if let Some(first_end) = line_break_end(bytes, i) {
+            let mut j = first_end;
+            let mut breaks = 1usize;
+            while j < bytes.len() {
+                let mut ws = j;
+                while ws < bytes.len() && matches!(bytes[ws], b' ' | b'\t') {
+                    ws += 1;
+                }
+                if let Some(next_end) = line_break_end(bytes, ws) {
+                    breaks += 1;
+                    j = next_end;
+                } else {
+                    break;
+                }
+            }
+            if breaks >= 2 {
+                out.push((&text[start..i], &text[i..j]));
+                start = j;
+                i = j;
+                continue;
+            }
+            i = first_end;
+            continue;
+        }
+        i += 1;
+    }
+    if start < text.len() {
+        out.push((&text[start..], ""));
+    }
+    out
+}
+
+fn line_break_end(bytes: &[u8], i: usize) -> Option<usize> {
+    if i >= bytes.len() {
+        return None;
+    }
+    if bytes[i] == b'\r' && i + 1 < bytes.len() && bytes[i + 1] == b'\n' {
+        Some(i + 2)
+    } else if bytes[i] == b'\n' {
+        Some(i + 1)
+    } else {
+        None
+    }
+}
+
+fn split_by_line_breaks(text: &str) -> Vec<(&str, &str)> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if let Some(end) = line_break_end(bytes, i) {
+            out.push((&text[start..i], &text[i..end]));
+            start = end;
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+    if start < text.len() {
+        out.push((&text[start..], ""));
+    }
+    out
+}
+
+fn split_by_sentences(text: &str) -> Vec<(&str, &str)> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut chars = text.char_indices().peekable();
+    while let Some((idx, ch)) = chars.next() {
+        if matches!(ch, '.' | '!' | '?' | '…' | '。' | '！' | '？') {
+            let after_punct = idx + ch.len_utf8();
+            let mut ws_end = after_punct;
+            while let Some(&(nidx, nch)) = chars.peek() {
+                if nch.is_whitespace() {
+                    ws_end = nidx + nch.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            if ws_end > after_punct && ws_end < text.len() {
+                out.push((&text[start..after_punct], &text[after_punct..ws_end]));
+                start = ws_end;
+            }
+        }
+    }
+    if start < text.len() {
+        out.push((&text[start..], ""));
+    }
+    out
+}
+
+fn split_by_whitespace(text: &str) -> Vec<(&str, &str)> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut chars = text.char_indices().peekable();
+    while let Some((idx, ch)) = chars.next() {
+        if ch.is_whitespace() {
+            let mut ws_end = idx + ch.len_utf8();
+            while let Some(&(nidx, nch)) = chars.peek() {
+                if nch.is_whitespace() {
+                    ws_end = nidx + nch.len_utf8();
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            out.push((&text[start..idx], &text[idx..ws_end]));
+            start = ws_end;
+        }
+    }
+    if start < text.len() {
+        out.push((&text[start..], ""));
+    }
+    out
+}
+
+fn split_by_chars(text: &str, max_encoded_len: usize) -> Vec<(&str, &str)> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut used = 0usize;
+    for (idx, ch) in text.char_indices() {
+        let len = url_encoded_len(&text[idx..idx + ch.len_utf8()]);
+        if used > 0 && used + len > max_encoded_len {
+            out.push((&text[start..idx], ""));
+            start = idx;
+            used = 0;
+        }
+        used += len;
+    }
+    if start < text.len() {
+        out.push((&text[start..], ""));
+    }
+    out
+}
+
+fn merge_units_to_budget<'a>(
+    original: &'a str,
+    units: Vec<(&'a str, &'a str)>,
+    max_encoded_len: usize,
+) -> Vec<(&'a str, &'a str)> {
+    let mut out: Vec<(&'a str, &'a str)> = Vec::new();
+    let mut cur_start = 0usize;
+    let mut cur_part_end = 0usize;
+    let mut cur_end = 0usize;
+    let mut has_cur = false;
+
+    for (part, sep) in units {
+        let unit_start = part.as_ptr() as usize - original.as_ptr() as usize;
+        let unit_part_end = unit_start + part.len();
+        let unit_end = unit_part_end + sep.len();
+        if !has_cur {
+            cur_start = unit_start;
+            cur_part_end = unit_part_end;
+            cur_end = unit_end;
+            has_cur = true;
+            continue;
+        }
+        let candidate = &original[cur_start..unit_part_end];
+        if url_encoded_len(candidate) <= max_encoded_len {
+            cur_part_end = unit_part_end;
+            cur_end = unit_end;
+        } else {
+            out.push((
+                &original[cur_start..cur_part_end],
+                &original[cur_part_end..cur_end],
+            ));
+            cur_start = unit_start;
+            cur_part_end = unit_part_end;
+            cur_end = unit_end;
+        }
+    }
+    if has_cur {
+        out.push((
+            &original[cur_start..cur_part_end],
+            &original[cur_part_end..cur_end],
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,5 +424,65 @@ mod tests {
             assert!(!text.contains("TOP-SECRET"), "{text}");
             current = error.source();
         }
+    }
+
+    #[test]
+    fn url_budget_splitter_short_text_is_single_chunk() {
+        let text = "Привет, мир!";
+        assert_eq!(split_for_url_budget(text, 3_000), vec![(text, "")]);
+    }
+
+    #[test]
+    fn url_budget_splitter_preserves_cyrillic_layout_losslessly() {
+        let para = "Это тестовое предложение на русском языке для проверки длинного текста. ";
+        let mut text = String::new();
+        for p in 0..8 {
+            if p > 0 {
+                text.push_str("\r\n\r\n");
+            }
+            text.push_str("  ");
+            for _ in 0..9 {
+                text.push_str(para);
+            }
+        }
+        assert!(text.chars().count() > 5_000);
+        let budget = 3_000;
+        let chunks = split_for_url_budget(&text, budget);
+        assert!(chunks.len() > 1);
+        let mut rebuilt = String::new();
+        for (part, sep) in chunks {
+            assert!(
+                url_encoded_len(part) <= budget,
+                "chunk too large: {}",
+                url_encoded_len(part)
+            );
+            rebuilt.push_str(part);
+            rebuilt.push_str(sep);
+        }
+        assert_eq!(rebuilt, text);
+    }
+
+    #[test]
+    fn url_budget_splitter_handles_overlong_word_and_cjk_sentences() {
+        let long_word = "а".repeat(800);
+        let chunks = split_for_url_budget(&long_word, 600);
+        assert!(chunks.len() >= 8);
+        let mut rebuilt = String::new();
+        for (part, sep) in chunks {
+            assert!(url_encoded_len(part) <= 600);
+            rebuilt.push_str(part);
+            rebuilt.push_str(sep);
+        }
+        assert_eq!(rebuilt, long_word);
+
+        let cjk = "今日はいい天気です。 明日も晴れるでしょう。 よろしくお願いします。";
+        let cjk_chunks = split_for_url_budget(cjk, 180);
+        let mut cjk_rebuilt = String::new();
+        for (part, sep) in cjk_chunks {
+            assert!(url_encoded_len(part) <= 180);
+            cjk_rebuilt.push_str(part);
+            cjk_rebuilt.push_str(sep);
+        }
+        assert_eq!(cjk_rebuilt, cjk);
     }
 }
