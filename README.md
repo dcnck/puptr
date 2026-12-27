@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/hero.png" alt="puptr in action — cursor popup, in-place replace, and offline screen OCR" width="880" />
+  <img src="assets/screenshots/demo.gif" alt="puptr in action — cursor popup, in-place replace, circle mouse gesture, and offline screen OCR" width="880" />
 </p>
 
 ---
@@ -38,13 +38,14 @@
 1. **Read foreign text (`Alt+X`)** — select text in any app and get a lightweight, non-focus-stealing bubble right near your cursor.
 2. **Reply in any language (`Alt+X`)** — select your native-language draft and replace it in place inside the input field with focus & clipboard safety checks.
 3. **Translate images & UI (`Ctrl+Alt+Q` / `Ctrl+Alt+C`)** — drag a screen region or press on a copied screenshot using built-in Windows 11 OCR (100% offline).
+4. **Translate with a circle mouse gesture (optional)** — enable **Settings → General & Languages → Behavior → Translate with circle mouse gesture**, highlight text (drag, double-click, or triple-click a paragraph), and draw a rough circle with the cursor in either direction to open the translation bubble without touching the keyboard.
 
 ## Highlights
 
-- **Single ~10 MB native Rust binary** — fast startup, zero Python/Electron bloat.
+- **Single native Rust binary** — `~6 MB` installer / `~8.8 MB` portable archive, fast startup, zero Python/Electron bloat.
 - **63 languages on demand** — `en`, `ru`, `uk` built in; 60 tiny `.lp` packs (6–65 KB) install or remove in 1 click from Settings.
 - **Cloud, LLM & air-gapped offline** — `Mozhi`, `Google`, `OpenAI`, `ChatGPT OAuth`, `Gemini`, `OpenRouter`, local `Ollama`/`LM Studio`/`llama.cpp`/`vLLM`, plus offline `LibreTranslate`, `StarDict`, and `GoldenDict`.
-- **Native Windows 11 Fluent UI** — `en` / `ru` / `uk` interface, system tray, bubble themes, mouse-selection button, and 1-click updater with `SHA-256` verification.
+- **Native Windows 11 Fluent UI** — `en` / `ru` / `uk` interface, system tray, bubble themes, mouse-selection button, optional circle mouse gesture, and 1-click updater with `SHA-256` verification.
 - **OS keyring-only secrets** — API keys and OAuth tokens live in Windows Credential Manager / Linux Secret Service, never in `config.toml`.
 
 ---
