@@ -1679,7 +1679,11 @@ impl DesktopApp {
             std::thread::sleep(Duration::from_millis(35));
         }
         let hint = self.ui_lang().ocr_snip_hint();
-        match capture_screen_region(hint) {
+        let captured = {
+            let _suppress = window.suppress_mouse_hook();
+            capture_screen_region(hint)
+        };
+        match captured {
             Ok(Some(img)) => self.start_ocr_image(window, img),
             Ok(None) => {}
             Err(err) => {
@@ -1698,22 +1702,38 @@ impl DesktopApp {
             .unwrap_or_else(|| self.current_cursor_and_bounds().1);
         let id = self.next_id;
         self.next_id += 1;
+        window.set_interactive(false);
+        window.set_pending_insert_watch(false);
+        window.set_badge_visible(false);
         self.pending = None;
         self.pending_ocr = Some(id);
         self.mode = OverlayMode::Translate;
-        self.tone = ViewTone::Normal;
+        self.tone = ViewTone::Loading;
         self.menu = MenuKind::None;
         self.original.clear();
         self.original_hash = 0;
         self.translated = self.ui_lang().ocr_recognizing().to_string();
+        self.target.clear();
         self.engine = "OCR".into();
         self.source_code = None;
+        self.hover = None;
+        self.hover_chip = false;
+        self.hover_copy = false;
+        self.hover_source = false;
         self.copy_enabled = false;
         self.source_enabled = false;
+        self.copied_flash = false;
+        self.badge_hovered = false;
+        self.requested_engine = None;
+        self.llm_connection_override = None;
         self.chip_enabled = false;
         self.status_hint = None;
+        self.menu_scroll = 0;
+        self.text_scroll = 0;
+        self.search.clear();
         self.cursor = anchor;
         self.bounds = bounds;
+        self.dpi_scale = self.platform.monitor_dpi_scale(Some(anchor));
         self.render_and_show(window);
         window.set_timer(LIFETIME_MS);
 

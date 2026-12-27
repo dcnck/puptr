@@ -73,16 +73,17 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HHOOK, HICON,
     HMENU, HTCLIENT, HWND_TOPMOST, ICONINFO, IDC_ARROW, IDI_APPLICATION, IsWindow, IsWindowVisible,
     KillTimer, LLMHF_INJECTED, LoadCursorW, LoadIconW, MA_ACTIVATE, MA_NOACTIVATE, MF_CHECKED,
-    MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MSLLHOOKSTRUCT, PostMessageW,
-    PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE,
-    SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow,
-    SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_BOTTOMALIGN,
-    TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx, TranslateMessage, ULW_ALPHA,
-    UnhookWindowsHookEx, UpdateLayeredWindow, WA_INACTIVE, WH_MOUSE_LL, WM_ACTIVATE, WM_APP,
-    WM_CHAR, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_NCHITTEST, WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSEXW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_POPUP,
+    MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MSLLHOOKSTRUCT, PM_REMOVE, PeekMessageW,
+    PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SW_HIDE, SW_SHOW,
+    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow,
+    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx,
+    TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WA_INACTIVE,
+    WH_MOUSE_LL, WM_ACTIVATE, WM_APP, WM_CHAR, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER,
+    WM_XBUTTONDOWN, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_OVERLAPPED, WS_POPUP,
 };
 
 use crate::{MonitorBounds, Platform, WindowIdentity};
@@ -1554,6 +1555,42 @@ static MOUSE_LAST_UP_X: AtomicI32 = AtomicI32::new(0);
 static MOUSE_LAST_UP_Y: AtomicI32 = AtomicI32::new(0);
 static MOUSE_LAST_UP_MS: AtomicU32 = AtomicU32::new(0);
 static MOUSE_DBL_TIME_MS: AtomicU32 = AtomicU32::new(500);
+static MOUSE_HOOK_SUPPRESS_DEPTH: AtomicU32 = AtomicU32::new(0);
+
+fn reset_mouse_hook_tracking() {
+    MOUSE_LAST_MOVE_MS.store(0, Ordering::Relaxed);
+    MOUSE_DOWN_ACTIVE.store(false, Ordering::Relaxed);
+    MOUSE_DOWN_STREAK.store(0, Ordering::Relaxed);
+    MOUSE_CLICK_STREAK.store(0, Ordering::Relaxed);
+}
+
+fn should_handle_mouse_hook_event(target: isize, suppress_depth: u32, flags: u32) -> bool {
+    target != 0 && suppress_depth == 0 && (flags & LLMHF_INJECTED) == 0
+}
+
+fn is_mouse_hook_event(event: &OverlayEvent) -> bool {
+    matches!(
+        event,
+        OverlayEvent::MouseDown { .. }
+            | OverlayEvent::MouseSelect { .. }
+            | OverlayEvent::MouseMove { .. }
+            | OverlayEvent::MouseDismiss
+    )
+}
+
+/// RAII-гард подавления глобального хука мыши на время вложенного модального цикла
+/// (захват области экрана OCR, контекстное меню трея).
+pub struct MouseHookSuppressGuard<'a> {
+    window: &'a OverlayWindow,
+}
+
+impl Drop for MouseHookSuppressGuard<'_> {
+    fn drop(&mut self) {
+        self.window.discard_pending_mouse_events();
+        reset_mouse_hook_tracking();
+        MOUSE_HOOK_SUPPRESS_DEPTH.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 const CLASS_NAME: &[u16] = &[
     b'P' as u16,
     b'u' as u16,
@@ -2001,6 +2038,7 @@ impl OverlayWindow {
 
     /// Показать контекстное меню системного трея у курсора и вернуть выбранное действие.
     pub fn show_tray_menu(&self, state: &TrayMenuState<'_>) -> Option<TrayAction> {
+        let _suppress = self.suppress_mouse_hook();
         // SAFETY: создаём HMENU, отслеживаем выбор на активируемом tray_hwnd и уничтожаем меню.
         unsafe {
             let menu = build_tray_menu(state);
@@ -2273,6 +2311,38 @@ impl OverlayWindow {
         self.sync_mouse_hook();
     }
 
+    /// Временно подавить обработку событий `WH_MOUSE_LL` и очистить накопившиеся
+    /// события мыши при выходе из модального цикла (`capture_screen_region`, меню трея).
+    pub fn suppress_mouse_hook(&self) -> MouseHookSuppressGuard<'_> {
+        MOUSE_HOOK_SUPPRESS_DEPTH.fetch_add(1, Ordering::AcqRel);
+        reset_mouse_hook_tracking();
+        MouseHookSuppressGuard { window: self }
+    }
+
+    /// Удалить устаревшие сообщения хука мыши из очереди потока и `EventQueue`.
+    pub fn discard_pending_mouse_events(&self) {
+        // SAFETY: PeekMessageW читает только сообщения диапазона WM_APP_MOUSE_DOWN..=WM_APP_MOUSE_MOVE
+        // собственного окна; WM_APP_WAKE и WM_APP_TRAY не затрагиваются.
+        unsafe {
+            let mut msg: MSG = std::mem::zeroed();
+            while PeekMessageW(
+                &mut msg,
+                self.hwnd,
+                WM_APP_MOUSE_DOWN,
+                WM_APP_MOUSE_MOVE,
+                PM_REMOVE,
+            ) != 0
+            {}
+            let ptr = GetWindowLongPtrW(self.hwnd, GWLP_USERDATA);
+            if ptr != 0 {
+                let queue = &*(ptr as *const EventQueue);
+                if let Ok(mut events) = queue.events.try_borrow_mut() {
+                    events.retain(|ev| !is_mouse_hook_event(ev));
+                }
+            }
+        }
+    }
+
     /// Включить или выключить отслеживание кликов мыши на время ожидания автовставки.
     pub fn set_pending_insert_watch(&self, active: bool) {
         self.pending_insert_watch.set(active);
@@ -2311,10 +2381,7 @@ impl OverlayWindow {
             MOUSE_PENDING_INSERT.store(false, Ordering::Relaxed);
             MOUSE_BADGE_VISIBLE.store(false, Ordering::Relaxed);
             MOUSE_GESTURE_ARMED.store(false, Ordering::Relaxed);
-            MOUSE_LAST_MOVE_MS.store(0, Ordering::Relaxed);
-            MOUSE_DOWN_ACTIVE.store(false, Ordering::Relaxed);
-            MOUSE_DOWN_STREAK.store(0, Ordering::Relaxed);
-            MOUSE_CLICK_STREAK.store(0, Ordering::Relaxed);
+            reset_mouse_hook_tracking();
             // SAFETY: снимаем ранее установленный хук этим окном.
             unsafe {
                 UnhookWindowsHookEx(current);
@@ -2892,6 +2959,7 @@ pub fn is_ignored_selection_target(class: &str, title: &str) -> bool {
             | "Windows.UI.Core.CoreWindow"
             | "PuptrOverlayWindowClass"
             | "PuptrTrayWindowClass"
+            | "puptrSnipOverlay"
     ) {
         return true;
     }
@@ -2937,11 +3005,12 @@ fn resolve_click_up(is_drag: bool, down_streak: u32) -> (bool, u32) {
 unsafe extern "system" fn mouse_ll_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && lparam != 0 {
         let target = MOUSE_WATCH_HWND.load(Ordering::Acquire);
+        let suppress_depth = MOUSE_HOOK_SUPPRESS_DEPTH.load(Ordering::Acquire);
         if target != 0 {
             // SAFETY: при code >= 0 lparam гарантированно указывает на MSLLHOOKSTRUCT.
             let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
-            // Игнорируем синтетический ввод (от самого puptr или других автоматизаций).
-            if (info.flags & LLMHF_INJECTED) == 0 {
+            // Игнорируем синтетический ввод и события во время подавления (модальные циклы OCR/трея).
+            if should_handle_mouse_hook_event(target, suppress_depth, info.flags) {
                 let x = info.pt.x;
                 let y = info.pt.y;
                 let msg = wparam as u32;
@@ -3416,6 +3485,100 @@ mod tests {
         assert_eq!(
             resolve_click_down(2, 1200, (100, 100), 500, 1350, (120, 100)),
             1
+        );
+    }
+
+    #[test]
+    fn should_handle_mouse_hook_event_respects_target_suppression_and_injected_flag() {
+        assert!(should_handle_mouse_hook_event(1, 0, 0));
+        assert!(!should_handle_mouse_hook_event(0, 0, 0));
+        assert!(!should_handle_mouse_hook_event(1, 1, 0));
+        assert!(!should_handle_mouse_hook_event(1, 2, 0));
+        assert!(!should_handle_mouse_hook_event(1, 0, LLMHF_INJECTED));
+    }
+
+    #[test]
+    fn ignored_selection_targets_exclude_ocr_snip_overlay() {
+        assert!(is_ignored_selection_target("puptrSnipOverlay", "puptr OCR"));
+    }
+
+    #[test]
+    fn mouse_hook_suppression_purges_stale_mouse_events_and_keeps_wake() {
+        let window = OverlayWindow::new(None, None).unwrap();
+        let initial_hwnd = window.hwnd as isize;
+
+        // Поставляем начальное событие, чтобы зайти внутрь обработчика run().
+        // SAFETY: постим WM_APP_WAKE в собственное окно.
+        unsafe {
+            PostMessageW(initial_hwnd as HWND, WM_APP_WAKE, 0, 0);
+        }
+
+        let mut wake_count = 0usize;
+        let mut saw_second_wake = false;
+        let mut saw_any_mouse_event = false;
+        let mut nested_depths = (0u32, 0u32, 0u32);
+
+        window.run(|win, event| match event {
+            OverlayEvent::UserSignal => {
+                wake_count += 1;
+                if wake_count == 1 {
+                    let base = MOUSE_HOOK_SUPPRESS_DEPTH.load(Ordering::Acquire);
+                    let outer = win.suppress_mouse_hook();
+                    let d1 = MOUSE_HOOK_SUPPRESS_DEPTH.load(Ordering::Acquire);
+                    let inner = win.suppress_mouse_hook();
+                    let d2 = MOUSE_HOOK_SUPPRESS_DEPTH.load(Ordering::Acquire);
+
+                    // Имитируем события мыши от вложенного модального цикла (одно успело
+                    // пройти через DispatchMessageW в EventQueue, второе осталось в очереди Win32)
+                    // и параллельный сигнал завершения фонового OCR (WM_APP_WAKE).
+                    // SAFETY: сообщения адресованы собственному HWND в этом же потоке.
+                    unsafe {
+                        PostMessageW(win.hwnd, WM_APP_MOUSE_DOWN, 0, pack_point_lparam(120, 240));
+                        PostMessageW(
+                            win.hwnd,
+                            WM_APP_MOUSE_SELECT,
+                            1000,
+                            pack_point_lparam(220, 340),
+                        );
+                        let mut msg: MSG = std::mem::zeroed();
+                        assert_ne!(
+                            PeekMessageW(
+                                &mut msg,
+                                win.hwnd,
+                                WM_APP_MOUSE_DOWN,
+                                WM_APP_MOUSE_DOWN,
+                                PM_REMOVE,
+                            ),
+                            0
+                        );
+                        DispatchMessageW(&msg);
+                        PostMessageW(win.hwnd, WM_APP_WAKE, 0, 0);
+                    }
+
+                    drop(inner);
+                    let d3 = MOUSE_HOOK_SUPPRESS_DEPTH.load(Ordering::Acquire);
+                    drop(outer);
+                    nested_depths = (d1 - base, d2 - base, d3 - base);
+                    assert_eq!(MOUSE_HOOK_SUPPRESS_DEPTH.load(Ordering::Acquire), base);
+                } else {
+                    saw_second_wake = true;
+                    win.wake_handle().quit();
+                }
+            }
+            ev if is_mouse_hook_event(&ev) => {
+                saw_any_mouse_event = true;
+            }
+            _ => {}
+        });
+
+        assert_eq!(nested_depths, (1, 2, 1));
+        assert!(
+            saw_second_wake,
+            "WM_APP_WAKE должен сохраняться при очистке событий мыши"
+        );
+        assert!(
+            !saw_any_mouse_event,
+            "устаревшие события мыши из EventQueue и Win32-очереди должны удаляться"
         );
     }
 }
