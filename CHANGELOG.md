@@ -3,6 +3,20 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 нумерация — [SemVer](https://semver.org/lang/ru/).
 
+## [0.2.7] — 2026-12-27
+
+### Fixes (Windows 11)
+
+- **Screen OCR bubble dismissed immediately (`Ctrl+Alt+Q`)** — suppressed the global `WH_MOUSE_LL` hook during the modal screen-capture loop and purged queued mouse events on exit, preventing the snip drag click from closing the `"Recognizing…"` bubble and canceling OCR.
+- **Tray menu modal click leakage** — applied the same mouse-hook suppression and stale-event purge around the tray context menu so menu clicks no longer dismiss follow-up notices or arm gesture/selection tracking.
+- **Clipboard OCR overlay reset (`Ctrl+Alt+C`)** — cleanly resets interactive mode, pending insert watch, badge state, loading tone, DPI scale, hover/scroll, and search state when starting OCR from a clipboard image.
+
+### Исправления (Windows 11)
+
+- **Мгновенное закрытие облачка OCR экрана (`Ctrl+Alt+Q`)** — на время модального окна выделения области экрана подавляется глобальный хук `WH_MOUSE_LL` и очищаются накопившиеся события мыши, чтобы клик обводки не закрывал облачко «Распознавание…» и не отменял OCR.
+- **Утечка кликов из меню трея** — такое же подавление хука и очистка устаревших событий мыши применены к контекстному меню трея, чтобы клики по пунктам меню не сносили последующие уведомления и не взводили отслеживание выделения/жеста.
+- **Сброс состояния облачка для OCR из буфера (`Ctrl+Alt+C`)** — при запуске распознавания картинки из буфера корректно сбрасываются интерактивный режим, ожидание автовставки, значок выделения, состояние загрузки, DPI-масштаб, прокрутка, hover и поиск.
+
 ## [0.2.6] — 2026-12-27
 
 ### Fixes & Improvements (Windows 11)

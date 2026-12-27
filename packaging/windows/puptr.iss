@@ -1,8 +1,8 @@
 ; Inno Setup 6 installer for puptr (Windows 11 x64, WinGet-compatible)
-; Build via: ISCC.exe /DAppVersion=0.2.6 /DSourceDir=..\..\target\release /DOutputDir=..\..\dist packaging\windows\puptr.iss
+; Build via: ISCC.exe /DAppVersion=0.2.7 /DSourceDir=..\..\target\release /DOutputDir=..\..\dist packaging\windows\puptr.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.2.6"
+  #define AppVersion "0.2.7"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\target\release"
