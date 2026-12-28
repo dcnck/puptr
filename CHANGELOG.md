@@ -3,6 +3,28 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 нумерация — [SemVer](https://semver.org/lang/ru/).
 
+## [0.2.8] — 2026-12-28
+
+### Fixes
+
+- **Theme & language pack toggles now persist in Settings** — fixed a 3-way merge bug where `saveGeneral()` mutated `STATE` before capturing `base`, causing theme cards and language chips to revert right after saving.
+- **UTF-8-safe lossless long-text chunking & unspaced CJK** — refactored the chunker to track explicit byte-offset triples so trailing multi-byte whitespace (NBSP, em-space, ideographic space) never causes a panic or drops `\n`; split unspaced CJK sentences at `。`/`！`/`？`; aligned `MAX_CHUNKS = 24` with `MT_LONG_TIMEOUT = 30 s`.
+- **Legacy autostart migration (`puptrw.exe` → `puptr.exe`)** — automatically migrates `HKCU\...\Run\puptr` entries pointing to removed `puptrw.exe` on desktop startup, in the portable updater, and in `install.ps1`.
+- **Dedicated `WH_MOUSE_LL` thread** — moved the global mouse hook off the UI thread so slow `Ctrl+C` clipboard waits (up to `700 ms`) can no longer trip Windows `LowLevelHooksTimeout`.
+- **Windows CLI stdio & `--help` handling** — `AttachConsole` now preserves piped `stdin`, redirected `stdout`, and redirected `stderr`, and `puptr settings --help` / `puptr tui --help` print help properly.
+- **Overlay & capture reliability** — cleared `MOUSE_BADGE_VISIBLE` before showing translation/picker/notice bubbles (restoring `Esc` dismissal after `SelectionBadge`); restored previous clipboard on focus loss during `CLIPBOARD_SETTLE_WAIT`; re-posted `WM_QUIT` from `capture_screen_region`; cleared stale OCR/auto-insert state in picker and OCR handlers; synced hotkeys and selection watch after tray/picker config merges.
+- **Auth, CSS, language detection & updater polish** — stopped editing local LLM connections from flipping `auth = "none"` to `"api_key"` and wired `fetch_models` to respect `none`/`environment`; replaced undefined `--bg-input`/`--fg` CSS variables; added Azerbaijani `'ə'` (`U+0259`) to `Alphabet::of_char`; added process-exit wait and `Copy-Item` retries to the portable updater; switched stable update checks to `/releases/latest` and removed the silent `Portable` → `setup.exe` fallback.
+
+### Исправления
+
+- **Сохранение темы и языков в Настройках** — исправлен баг 3-way merge, из-за которого `saveGeneral()` менял `STATE` до формирования `base`, и выбор темы/языков сразу откатывался после тоста «Сохранено».
+- **UTF-8-безопасный чанкер длинных текстов и CJK без пробелов** — разбиение переведено на явные байтовые границы, поэтому хвостовые многобайтовые пробелы (`NBSP`, `U+2003`, `U+3000`) больше не вызывают панику и не съедают `\n`; поддержаны CJK-предложения без пробелов (`。`/`！`/`？`); согласованы `MAX_CHUNKS = 24` и `MT_LONG_TIMEOUT = 30 с`.
+- **Миграция автозапуска (`puptrw.exe` → `puptr.exe`)** — записи `HKCU\...\Run\puptr` на удалённый `puptrw.exe` автоматически обновляются при старте desktop-режима, в portable-апдейтере и в `install.ps1`.
+- **Выделенный поток для `WH_MOUSE_LL`** — глобальный хук мыши вынесен с UI-потока в отдельный поток, чтобы ожидание `Ctrl+C` (до `700 мс`) не превышало `LowLevelHooksTimeout` в Windows.
+- **Потоки ввода/вывода и `--help` в CLI на Windows** — `AttachConsole` теперь сохраняет pipe `stdin`, перенаправленные `stdout`/`stderr`, а `puptr settings --help` и `puptr tui --help` корректно выводят справку.
+- **Надёжность облачка и захвата** — сброс `MOUSE_BADGE_VISIBLE` перед показом облачка перевода/пикера/уведомлений (возвращён `Esc` после `SelectionBadge`); восстановление прежнего буфера при смене фокуса в `CLIPBOARD_SETTLE_WAIT`; проброс `WM_QUIT` из `capture_screen_region`; сброс устаревшего OCR/auto-insert в пикере и OCR; применение хоткеев и `selection_watch` после слияния конфига из трея/пикера.
+- **LLM-аутентификация, CSS, детект языка и апдейтер** — редактирование локального LLM больше не сбрасывает `auth = "none"` на `"api_key"`, `fetch_models` учитывает `none`/`environment`; заменены неопределённые `--bg-input`/`--fg`; добавлена азербайджанская `'ə'` (`U+0259`) в `Alphabet::of_char`; добавлены ожидание завершения процессов и повторы `Copy-Item` в portable-апдейтере; стабильный канал проверок переведён на `/releases/latest` и убран тихий fallback `Portable` → `setup.exe`.
+
 ## [0.2.7] — 2026-12-27
 
 ### Fixes (Windows 11)
