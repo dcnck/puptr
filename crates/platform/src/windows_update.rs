@@ -199,7 +199,10 @@ $ErrorActionPreference = 'Stop'
 Start-Sleep -Milliseconds 400
 # Закрываем только процессы puptr, чтобы освободить бинарники перед копированием.
 Get-Process -Name 'puptr','puptr-gui','puptrw' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 500
+for ($i = 0; $i -lt 25; $i++) {
+    if (-not (Get-Process -Name 'puptr','puptr-gui','puptrw' -ErrorAction SilentlyContinue)) { break }
+    Start-Sleep -Milliseconds 200
+}
 
 if (Test-Path -LiteralPath $stage) {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
@@ -209,7 +212,16 @@ Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force
 foreach ($name in @('puptr.exe','LICENSE')) {
     $src = Join-Path $stage $name
     if (Test-Path -LiteralPath $src) {
-        Copy-Item -LiteralPath $src -Destination (Join-Path $target $name) -Force
+        $dst = Join-Path $target $name
+        for ($attempt = 0; $attempt -lt 8; $attempt++) {
+            try {
+                Copy-Item -LiteralPath $src -Destination $dst -Force
+                break
+            } catch {
+                if ($attempt -eq 7) { throw }
+                Start-Sleep -Milliseconds 300
+            }
+        }
     }
 }
 
@@ -217,6 +229,17 @@ foreach ($legacy in @('puptrw.exe','puptr-gui.exe')) {
     $legacyPath = Join-Path $target $legacy
     if (Test-Path -LiteralPath $legacyPath) {
         Remove-Item -LiteralPath $legacyPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$runVal = (Get-ItemProperty -Path $runKey -Name 'puptr' -ErrorAction SilentlyContinue).puptr
+if ($runVal) {
+    $launcher = Join-Path $target 'puptr.exe'
+    if ($runVal -match '^"([^"]*puptrw\.exe)"(.*)$') {
+        Set-ItemProperty -Path $runKey -Name 'puptr' -Value ('"' + $launcher + '"' + $Matches[2])
+    } elseif ($runVal -match '^(\S*puptrw\.exe)(.*)$') {
+        Set-ItemProperty -Path $runKey -Name 'puptr' -Value ('"' + $launcher + '"' + $Matches[2])
     }
 }
 
@@ -317,5 +340,8 @@ mod tests {
         assert!(script.contains("Remove-Item -LiteralPath $PSCommandPath"));
         assert!(script.contains("Join-Path $target 'puptr.exe'"));
         assert!(script.contains("foreach ($legacy in @('puptrw.exe','puptr-gui.exe'))"));
+        assert!(script.contains("for ($i = 0; $i -lt 25; $i++)"));
+        assert!(script.contains("for ($attempt = 0; $attempt -lt 8; $attempt++)"));
+        assert!(script.contains("puptrw\\.exe"));
     }
 }

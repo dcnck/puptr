@@ -24,8 +24,8 @@ use puptr_platform::windows::{
     SelectionCapture, SingleInstanceGuard, TrayAction, TrayMenuState, WakeHandle,
     any_input_button_or_modifier_down, app_icon_rgba, autostart_enabled, build_autostart_command,
     close_settings_window, find_goldendict, is_ignored_selection_target, is_system_light_theme,
-    open_file_in_editor, open_in_goldendict, parse_hotkey, resolve_ui_language, set_autostart,
-    spawn_background,
+    migrate_legacy_autostart, open_file_in_editor, open_in_goldendict, parse_hotkey,
+    resolve_ui_language, set_autostart, spawn_background,
 };
 use puptr_platform::windows_ocr::{
     self, CapturedImage, OcrOutput, capture_screen_region, read_clipboard_image,
@@ -739,6 +739,7 @@ pub fn run(
         println!("puptr desktop уже запущен.");
         return Ok(());
     };
+    let _ = migrate_legacy_autostart();
 
     let (window, warnings) = OverlayWindow::with_hotkeys(&hotkeys)?;
     for warn in &warnings {
@@ -1077,6 +1078,48 @@ impl DesktopApp {
         Ok(warnings)
     }
 
+    fn sync_window_with_config(&mut self, window: &OverlayWindow, new_config: &Config) {
+        let primary_override = self.hotkey_pinned.then_some(self.hotkey_display.as_str());
+        let clipboard_override = self
+            .clipboard_hotkey_pinned
+            .then_some(self.clipboard_hotkey_display.as_str());
+        match resolve_desktop_hotkeys(new_config, primary_override, clipboard_override) {
+            Ok(hotkeys) => match window.update_hotkeys(&hotkeys) {
+                Ok(warnings) => {
+                    for warn in &warnings {
+                        self.log_diag(&format!("hotkey: {warn}"));
+                    }
+                    if let Some(primary) = hotkeys.primary {
+                        self.hotkey_display = primary.display;
+                    }
+                    if let Some(clipboard) = hotkeys.clipboard {
+                        self.clipboard_hotkey_display = clipboard.display;
+                    }
+                }
+                Err(err) => self.log_diag(&format!("hotkey update err: {err}")),
+            },
+            Err(err) => self.log_diag(&format!("hotkey resolve err: {err}")),
+        }
+        let ui_lang = UiLang::from_config(&new_config.desktop.ui_lang);
+        if self.no_auto_insert {
+            window.set_pending_insert_watch(false);
+        }
+        window.set_tray_tooltip(&tray_tooltip_localized(
+            ui_lang,
+            &self.hotkey_display,
+            self.no_auto_insert,
+        ));
+        window.set_selection_watch(
+            new_config.desktop.selection_icon || new_config.desktop.circle_gesture,
+        );
+        if !new_config.desktop.selection_icon && self.mode == OverlayMode::SelectionBadge {
+            self.hide_popup(window);
+        }
+        if !new_config.desktop.circle_gesture {
+            self.disarm_circle_gesture(window);
+        }
+    }
+
     fn current_cursor_and_bounds(&self) -> ((i32, i32), MonitorBounds) {
         let cursor = self.platform.cursor_position().unwrap_or((0, 0));
         let bounds = self
@@ -1219,8 +1262,9 @@ impl DesktopApp {
                     if !self.cli_no_auto_insert {
                         self.no_auto_insert = !merged.desktop.auto_insert;
                     }
-                    self.config = merged;
+                    self.config = merged.clone();
                     self.config_mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                    self.sync_window_with_config(window, &merged);
                 }
                 if self.no_auto_insert {
                     self.cancel_pending_auto_insert(window);
@@ -1361,6 +1405,7 @@ impl DesktopApp {
         self.source_code = None;
         self.engine.clear();
         self.pending = None;
+        self.pending_ocr = None;
         self.chip_enabled = false;
         self.copy_enabled = false;
         self.source_enabled = false;
@@ -1378,12 +1423,20 @@ impl DesktopApp {
         let visible = self.visible_items();
         self.menu_scroll = scroll_for(mark, self.active_menu_items().len(), visible);
         self.hover = mark.or((!self.languages.is_empty()).then_some(0));
+        window.set_pending_insert_watch(false);
+        window.set_badge_visible(false);
         window.set_interactive(true);
         self.render_and_show(window);
         window.set_timer(LIFETIME_MS);
     }
 
-    fn apply_picked_language(&mut self, path: &Path, mode: OverlayMode, code: &str) -> Result<()> {
+    fn apply_picked_language(
+        &mut self,
+        path: &Path,
+        mode: OverlayMode,
+        code: &str,
+        window: Option<&OverlayWindow>,
+    ) -> Result<()> {
         let base = self.config.clone();
         let mut edited = base.clone();
         match mode {
@@ -1404,9 +1457,12 @@ impl DesktopApp {
                 pending.auto_insert = false;
             }
         }
-        self.config = merged;
+        self.config = merged.clone();
         self.config_mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok();
         self.last_insert = None;
+        if let Some(win) = window {
+            self.sync_window_with_config(win, &merged);
+        }
         Ok(())
     }
 
@@ -1438,6 +1494,7 @@ impl DesktopApp {
         timeout_ms: u32,
     ) {
         window.set_interactive(false);
+        window.set_badge_visible(false);
         self.mode = OverlayMode::Translate;
         self.tone = tone;
         self.cursor = cursor;
@@ -1542,6 +1599,7 @@ impl DesktopApp {
                     if last.matches(win, hash, Instant::now()) {
                         self.log_diag("recall: 8s_cache_hit");
                         window.set_interactive(false);
+                        window.set_badge_visible(false);
                         self.mode = OverlayMode::Translate;
                         self.tone = ViewTone::Normal;
                         self.original = text;
@@ -1673,6 +1731,9 @@ impl DesktopApp {
 
     fn on_ocr_hotkey(&mut self, window: &OverlayWindow) {
         self.refresh_config(Some(window));
+        self.cancel_pending_auto_insert(window);
+        self.pending = None;
+        self.pending_ocr = None;
         // Прячем собственное облачко до захвата экрана, чтобы оно не попало на снимок.
         if window.is_visible() {
             self.hide_popup(window);
@@ -1825,6 +1886,7 @@ impl DesktopApp {
         self.bounds = bounds;
         self.dpi_scale = self.platform.monitor_dpi_scale(Some(cursor));
         self.chip_enabled = true;
+        window.set_badge_visible(false);
         window.set_interactive(false);
 
         let id = self.next_id;
@@ -2144,7 +2206,8 @@ impl DesktopApp {
 
         if self.mode != OverlayMode::Translate {
             let picked_mode = self.mode;
-            if let Err(err) = self.apply_picked_language(&config::config_path(), picked_mode, &code)
+            if let Err(err) =
+                self.apply_picked_language(&config::config_path(), picked_mode, &code, Some(window))
             {
                 let (cursor, bounds) = self.current_cursor_and_bounds();
                 self.show_notice_with_tone(
@@ -2631,6 +2694,7 @@ impl DesktopApp {
         let (panel, layout) = self.renderer.render_panel(&view, &self.theme);
         self.layout = layout;
         let (x, y) = place_in_bounds(self.cursor, (panel.width, panel.height), self.bounds);
+        window.set_badge_visible(false);
         let _ = window.show_frame(
             x,
             y,
@@ -3321,9 +3385,9 @@ mod tests {
         external.desktop.tui_hotkey = "Ctrl+Alt+F12".into();
         external.save_to(&cfg_path).unwrap();
 
-        app.apply_picked_language(&cfg_path, OverlayMode::PickCompose, "de")
+        app.apply_picked_language(&cfg_path, OverlayMode::PickCompose, "de", None)
             .unwrap();
-        app.apply_picked_language(&cfg_path, OverlayMode::PickRead, "fr")
+        app.apply_picked_language(&cfg_path, OverlayMode::PickRead, "fr", None)
             .unwrap();
 
         let saved = Config::load_from(&cfg_path).unwrap();
@@ -3517,7 +3581,7 @@ mod tests {
         external.save_to(&path).unwrap();
 
         // В трее меняем только compose_lang = de.
-        app.apply_picked_language(&path, OverlayMode::PickCompose, "de")
+        app.apply_picked_language(&path, OverlayMode::PickCompose, "de", None)
             .unwrap();
 
         assert_eq!(app.config.general.compose_lang, "de");

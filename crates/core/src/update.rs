@@ -15,9 +15,21 @@ use sha2::{Digest, Sha256};
 /// Текущая версия приложения (берётся из корневого `Cargo.toml`).
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Публичный URL списка релизов GitHub (используем список вместо `/latest`,
-/// чтобы beta-версии могли видеть как новые beta-релизы, так и стабильные).
+/// Публичный URL последнего стабильного релиза GitHub (основной канал).
+pub const LATEST_RELEASE_API_URL: &str = "https://api.github.com/repos/dcnck/puptr/releases/latest";
+
+/// Публичный URL списка релизов GitHub (для beta/prerelease-установок,
+/// чтобы видеть как новые пререлизы, так и стабильные релизы).
 pub const RELEASES_API_URL: &str = "https://api.github.com/repos/dcnck/puptr/releases?per_page=10";
+
+/// Выбрать endpoint GitHub API для текущей версии (стабильный или с пререлизами).
+pub fn api_url_for_version(current_version: &str) -> &'static str {
+    if SemVer::parse(current_version).is_some_and(|v| v.is_prerelease()) {
+        RELEASES_API_URL
+    } else {
+        LATEST_RELEASE_API_URL
+    }
+}
 
 /// Страница релизов в браузере (запасная ссылка, если релизов ещё нет).
 pub const RELEASES_PAGE_URL: &str = "https://github.com/dcnck/puptr/releases";
@@ -288,9 +300,21 @@ fn select_best_release(releases: Vec<GhRelease>, current_raw: &str) -> UpdateInf
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum GhReleasesPayload {
+    Single(Box<GhRelease>),
+    List(Vec<GhRelease>),
+}
+
 /// Проверить наличие более свежей версии на GitHub Releases.
 pub async fn check_latest(client: &reqwest::Client) -> std::result::Result<UpdateInfo, String> {
-    check_latest_from(client, RELEASES_API_URL, CURRENT_VERSION).await
+    check_latest_from(
+        client,
+        api_url_for_version(CURRENT_VERSION),
+        CURRENT_VERSION,
+    )
+    .await
 }
 
 /// Проверить обновления по указанному URL (удобно для тестов).
@@ -312,6 +336,10 @@ pub async fn check_latest_from(
         .map_err(|e| format!("не удалось подключиться к GitHub: {}", e.without_url()))?;
 
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        // Для `/releases/latest` GitHub возвращает 404, если стабильных релизов ещё нет.
+        if api_url.trim_end_matches('/').ends_with("/releases/latest") {
+            return Ok(select_best_release(Vec::new(), current_version));
+        }
         return Err(
             "репозиторий недоступен (HTTP 404) — проверьте, что dcnck/puptr публичный на GitHub"
                 .into(),
@@ -323,12 +351,16 @@ pub async fn check_latest_from(
         return Err(format!("GitHub API вернул статус {}", status.as_u16()));
     }
 
-    let releases: Vec<GhRelease> = resp.json().await.map_err(|e| {
+    let payload: GhReleasesPayload = resp.json().await.map_err(|e| {
         format!(
             "не удалось разобрать ответ GitHub Releases: {}",
             e.without_url()
         )
     })?;
+    let releases = match payload {
+        GhReleasesPayload::Single(rel) => vec![*rel],
+        GhReleasesPayload::List(list) => list,
+    };
 
     Ok(select_best_release(releases, current_version))
 }
@@ -627,5 +659,52 @@ mod tests {
             "https://github.com/dcnck/puptr-evil"
         ));
         assert!(!is_trusted_repo_page_url("https://github.com/other/repo"));
+    }
+
+    #[test]
+    fn api_url_for_version_picks_latest_for_stable_and_list_for_prerelease() {
+        assert_eq!(api_url_for_version("0.2.7"), LATEST_RELEASE_API_URL);
+        assert_eq!(api_url_for_version("0.2.8-beta.1"), RELEASES_API_URL);
+    }
+
+    #[tokio::test]
+    async fn check_latest_from_parses_single_object_and_handles_latest_404() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        async fn serve_once(status: &str, body: &str) -> String {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let status = status.to_string();
+            let body = body.to_string();
+            tokio::spawn(async move {
+                if let Ok((mut s, _)) = listener.accept().await {
+                    let mut buf = [0u8; 4096];
+                    let _ = s.read(&mut buf).await;
+                    let resp = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = s.write_all(resp.as_bytes()).await;
+                    let _ = s.shutdown().await;
+                }
+            });
+            format!("http://{addr}/repos/dcnck/puptr/releases/latest")
+        }
+
+        let client = reqwest::Client::new();
+        let url_ok = serve_once(
+            "200 OK",
+            r#"{"tag_name":"v0.2.8","draft":false,"prerelease":false,"html_url":"https://github.com/dcnck/puptr/releases/tag/v0.2.8","body":"notes","assets":[]}"#,
+        )
+        .await;
+        let info = check_latest_from(&client, &url_ok, "0.2.7").await.unwrap();
+        assert!(info.has_update);
+        assert_eq!(info.latest_version, "0.2.8");
+
+        let url_404 = serve_once("404 Not Found", r#"{"message":"Not Found"}"#).await;
+        let empty = check_latest_from(&client, &url_404, "0.2.7").await.unwrap();
+        assert!(!empty.has_update);
+        assert!(empty.no_releases_yet);
     }
 }

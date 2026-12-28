@@ -8,7 +8,7 @@ use super::{Engine, Request};
 use crate::error::{CoreError, Result};
 
 pub const MT_TIMEOUT: Duration = Duration::from_secs(5);
-const MT_LONG_TIMEOUT: Duration = Duration::from_secs(15);
+const MT_LONG_TIMEOUT: Duration = Duration::from_secs(30);
 pub const LLM_TIMEOUT: Duration = Duration::from_secs(60);
 pub use crate::TRANSLATION_TIMEOUT;
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -125,6 +125,17 @@ mod tests {
         let start = Instant::now();
         assert!(budget.run(&slow, &request()).await.is_err());
         assert_eq!(start.elapsed(), LLM_TIMEOUT);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn long_mt_text_uses_extended_timeout() {
+        let budget = TranslationBudget::default();
+        let slow = engine("google", Duration::from_secs(120));
+        let long_req = Request::new("а".repeat(1_200), Lang::auto(), Lang::new("en"));
+        assert!(super::super::url_encoded_len(&long_req.text) > 3_000);
+        let start = Instant::now();
+        assert!(budget.run(&slow, &long_req).await.is_err());
+        assert_eq!(start.elapsed(), MT_LONG_TIMEOUT);
     }
 
     #[tokio::test(start_paused = true)]

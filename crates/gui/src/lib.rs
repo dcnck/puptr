@@ -281,15 +281,15 @@ mod win_app {
                 let info = rt
                     .block_on(puptr_core::update::check_latest(&engine::http_client()))
                     .map_err(anyhow::Error::msg)?;
-                let mode = match puptr_platform::windows_update::detect_install_kind() {
-                    Ok(puptr_platform::windows_update::InstallKind::InnoInstaller(_)) => {
-                        "installer"
-                    }
-                    _ => "portable",
-                };
-                let can_auto_update = info.has_update
-                    && info.checksums_asset.is_some()
-                    && (info.setup_asset.is_some() || info.portable_asset.is_some());
+                let (mode, has_matching_asset) =
+                    match puptr_platform::windows_update::detect_install_kind() {
+                        Ok(puptr_platform::windows_update::InstallKind::InnoInstaller(_)) => {
+                            ("installer", info.setup_asset.is_some())
+                        }
+                        _ => ("portable", info.portable_asset.is_some()),
+                    };
+                let can_auto_update =
+                    info.has_update && info.checksums_asset.is_some() && has_matching_asset;
                 Ok(json!({
                     "info": info,
                     "mode": mode,
@@ -319,10 +319,13 @@ mod win_app {
                 let stage_dir = puptr_platform::windows_update::update_staging_dir();
 
                 let mode = match install_kind {
-                    puptr_platform::windows_update::InstallKind::InnoInstaller(_)
-                        if info.setup_asset.is_some() =>
-                    {
-                        let asset = info.setup_asset.as_ref().expect("проверено выше");
+                    puptr_platform::windows_update::InstallKind::InnoInstaller(_) => {
+                        let asset = info.setup_asset.as_ref().with_context(|| {
+                            format!(
+                                "в релизе v{} нет установщика Windows x64 — скачайте вручную: {}",
+                                info.latest_version, info.release_url
+                            )
+                        })?;
                         let dest = stage_dir.join(&asset.name);
                         rt.block_on(puptr_core::update::download_verified(
                             &client, asset, checksums, &dest,
@@ -331,10 +334,13 @@ mod win_app {
                         puptr_platform::windows_update::launch_silent_setup(&dest)?;
                         "installer"
                     }
-                    puptr_platform::windows_update::InstallKind::Portable(dir)
-                        if info.portable_asset.is_some() =>
-                    {
-                        let asset = info.portable_asset.as_ref().expect("проверено выше");
+                    puptr_platform::windows_update::InstallKind::Portable(dir) => {
+                        let asset = info.portable_asset.as_ref().with_context(|| {
+                            format!(
+                                "в релизе v{} нет portable-архива Windows x64 — скачайте вручную: {}",
+                                info.latest_version, info.release_url
+                            )
+                        })?;
                         let dest = stage_dir.join(&asset.name);
                         rt.block_on(puptr_core::update::download_verified(
                             &client, asset, checksums, &dest,
@@ -342,22 +348,6 @@ mod win_app {
                         .map_err(anyhow::Error::msg)?;
                         puptr_platform::windows_update::launch_portable_swap(&dest, &dir)?;
                         "portable"
-                    }
-                    _ => {
-                        if let Some(asset) = info.setup_asset.as_ref() {
-                            let dest = stage_dir.join(&asset.name);
-                            rt.block_on(puptr_core::update::download_verified(
-                                &client, asset, checksums, &dest,
-                            ))
-                            .map_err(anyhow::Error::msg)?;
-                            puptr_platform::windows_update::launch_silent_setup(&dest)?;
-                            "installer"
-                        } else {
-                            anyhow::bail!(
-                                "в релизе v{} нет подходящего файла для Windows x64",
-                                info.latest_version
-                            );
-                        }
                     }
                 };
 
@@ -515,7 +505,13 @@ mod win_app {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(str::to_string);
-                let is_oauth = payload.get("auth").and_then(Value::as_str) == Some("oauth");
+                let auth_method = match payload.get("auth").and_then(Value::as_str) {
+                    Some("oauth") => AuthMethod::OAuth,
+                    Some("none") => AuthMethod::None,
+                    Some("environment") => AuthMethod::Environment,
+                    _ => AuthMethod::ApiKey,
+                };
+                let is_oauth = auth_method == AuthMethod::OAuth;
 
                 let conn = LlmConnection {
                     label: provider.into(),
@@ -527,11 +523,7 @@ mod win_app {
                         Wire::Chat
                     },
                     model: String::new(),
-                    auth: if is_oauth {
-                        AuthMethod::OAuth
-                    } else {
-                        AuthMethod::ApiKey
-                    },
+                    auth: auth_method,
                     api_key_env: api_key_env.into(),
                     account: String::new(),
                 };
@@ -545,9 +537,10 @@ mod win_app {
                 } else {
                     let key = match inline_key {
                         Some(k) => Some(k),
+                        None if conn.auth == AuthMethod::None => None,
                         None => {
-                            // Подставляем сохранённый ключ из keyring только если origin совпадает
-                            // с сохранённым подключением или официальным пресетом провайдера.
+                            // Подставляем сохранённый ключ из keyring/env только если origin
+                            // совпадает с сохранённым подключением или официальным пресетом.
                             let cfg = Config::load_from(&cfg_path).unwrap_or_default();
                             let trusted_origin = if let Some(id) = conn_id {
                                 cfg.engine.llm.connections.get(id).is_some_and(|saved| {

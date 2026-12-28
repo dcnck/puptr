@@ -180,31 +180,62 @@ async fn main() -> Result<()> {
 }
 
 #[cfg(windows)]
+fn should_attach_parent_console(args: &[std::ffi::OsString]) -> bool {
+    let Some(first) = args.first() else {
+        // Двойной клик по puptr.exe (без аргументов) никогда не трогает консоль.
+        return false;
+    };
+    if args.len() == 1
+        && (first.eq_ignore_ascii_case("settings") || first.eq_ignore_ascii_case("tui"))
+    {
+        return false;
+    }
+    true
+}
+
+#[cfg(windows)]
 fn attach_parent_console_if_needed() {
-    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_UNKNOWN, GetFileType};
     use windows_sys::Win32::System::Console::{
-        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE,
+        STD_OUTPUT_HANDLE, SetStdHandle,
     };
 
-    // Двойной клик по puptr.exe (без аргументов) никогда не трогает консоль.
-    let mut args = std::env::args_os();
-    let _exe = args.next();
-    let Some(first) = args.next() else {
-        return;
-    };
-    if first.eq_ignore_ascii_case("settings") || first.eq_ignore_ascii_case("tui") {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if !should_attach_parent_console(&args) {
         return;
     }
 
-    // Не трогаем уже перенаправленный stdout/pipe (например, smoke-тесты или скрипты).
-    // SAFETY: GetStdHandle / GetFileType безопасны без владения дескриптором.
+    fn is_valid_std_handle(h: HANDLE) -> bool {
+        // SAFETY: GetFileType безопасен для проверки валидности стандартного дескриптора.
+        !h.is_null() && h != INVALID_HANDLE_VALUE && unsafe { GetFileType(h) != FILE_TYPE_UNKNOWN }
+    }
+
+    // Сохраняем все уже перенаправленные дескрипторы (pipe stdin, > out.txt, 2> err.txt),
+    // чтобы AttachConsole не затёр их консолью родителя.
+    // SAFETY: GetStdHandle / SetStdHandle безопасны без владения дескрипторами.
     unsafe {
-        let out = GetStdHandle(STD_OUTPUT_HANDLE);
-        if !out.is_null() && out != INVALID_HANDLE_VALUE && GetFileType(out) != FILE_TYPE_UNKNOWN {
+        let orig_in = GetStdHandle(STD_INPUT_HANDLE);
+        let orig_out = GetStdHandle(STD_OUTPUT_HANDLE);
+        let orig_err = GetStdHandle(STD_ERROR_HANDLE);
+        let valid_in = is_valid_std_handle(orig_in);
+        let valid_out = is_valid_std_handle(orig_out);
+        let valid_err = is_valid_std_handle(orig_err);
+        if valid_in && valid_out && valid_err {
             return;
         }
-        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        if AttachConsole(ATTACH_PARENT_PROCESS) != 0 {
+            if valid_in {
+                SetStdHandle(STD_INPUT_HANDLE, orig_in);
+            }
+            if valid_out {
+                SetStdHandle(STD_OUTPUT_HANDLE, orig_out);
+            }
+            if valid_err {
+                SetStdHandle(STD_ERROR_HANDLE, orig_err);
+            }
+        }
     }
 }
 
@@ -306,10 +337,13 @@ async fn update_windows(check_only: bool) -> Result<()> {
     let stage_dir = puptr_platform::windows_update::update_staging_dir();
 
     match install_kind {
-        puptr_platform::windows_update::InstallKind::InnoInstaller(_)
-            if info.setup_asset.is_some() =>
-        {
-            let asset = info.setup_asset.as_ref().expect("проверено выше");
+        puptr_platform::windows_update::InstallKind::InnoInstaller(_) => {
+            let asset = info.setup_asset.as_ref().with_context(|| {
+                format!(
+                    "в релизе v{} нет установщика Windows x64 — скачайте вручную: {}",
+                    info.latest_version, info.release_url
+                )
+            })?;
             let dest = stage_dir.join(&asset.name);
             println!("Скачивание и проверка SHA-256 ({})…", asset.name);
             puptr_core::update::download_verified(&client, asset, checksums, &dest)
@@ -318,10 +352,13 @@ async fn update_windows(check_only: bool) -> Result<()> {
             println!("Запуск тихого обновления…");
             puptr_platform::windows_update::launch_silent_setup(&dest)?;
         }
-        puptr_platform::windows_update::InstallKind::Portable(dir)
-            if info.portable_asset.is_some() =>
-        {
-            let asset = info.portable_asset.as_ref().expect("проверено выше");
+        puptr_platform::windows_update::InstallKind::Portable(dir) => {
+            let asset = info.portable_asset.as_ref().with_context(|| {
+                format!(
+                    "в релизе v{} нет portable-архива Windows x64 — скачайте вручную: {}",
+                    info.latest_version, info.release_url
+                )
+            })?;
             let dest = stage_dir.join(&asset.name);
             println!("Скачивание и проверка SHA-256 ({})…", asset.name);
             puptr_core::update::download_verified(&client, asset, checksums, &dest)
@@ -329,23 +366,6 @@ async fn update_windows(check_only: bool) -> Result<()> {
                 .map_err(anyhow::Error::msg)?;
             println!("Применение обновления в {}…", dir.display());
             puptr_platform::windows_update::launch_portable_swap(&dest, &dir)?;
-        }
-        _ => {
-            if let Some(asset) = info.setup_asset.as_ref() {
-                let dest = stage_dir.join(&asset.name);
-                println!("Скачивание и проверка SHA-256 ({})…", asset.name);
-                puptr_core::update::download_verified(&client, asset, checksums, &dest)
-                    .await
-                    .map_err(anyhow::Error::msg)?;
-                println!("Запуск тихого обновления…");
-                puptr_platform::windows_update::launch_silent_setup(&dest)?;
-            } else {
-                bail!(
-                    "в релизе v{} нет артефакта для Windows x64 — скачайте вручную: {}",
-                    info.latest_version,
-                    info.release_url
-                );
-            }
         }
     }
 
@@ -1426,5 +1446,20 @@ mod tests {
     fn popup_state_rejects_garbage() {
         assert!(decode_state("не число\nтекст").is_none());
         assert!(decode_state("42").is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn should_attach_parent_console_handles_gui_and_help_invocations() {
+        use std::ffi::OsString;
+        assert!(!should_attach_parent_console(&[]));
+        assert!(!should_attach_parent_console(&[OsString::from("settings")]));
+        assert!(!should_attach_parent_console(&[OsString::from("TUI")]));
+        assert!(should_attach_parent_console(&[
+            OsString::from("settings"),
+            OsString::from("--help"),
+        ]));
+        assert!(should_attach_parent_console(&[OsString::from("detect")]));
+        assert!(should_attach_parent_console(&[OsString::from("--version")]));
     }
 }

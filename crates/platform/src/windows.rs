@@ -47,7 +47,8 @@ use windows_sys::Win32::System::Registry::{
     RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateMutexW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    CreateMutexW, GetCurrentThreadId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI,
@@ -70,20 +71,20 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW,
     GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GUITHREADINFO, GWL_EXSTYLE, GWLP_USERDATA,
     GetClassNameW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetMessageW,
-    GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HHOOK, HICON,
-    HMENU, HTCLIENT, HWND_TOPMOST, ICONINFO, IDC_ARROW, IDI_APPLICATION, IsWindow, IsWindowVisible,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HICON, HMENU,
+    HTCLIENT, HWND_TOPMOST, ICONINFO, IDC_ARROW, IDI_APPLICATION, IsWindow, IsWindowVisible,
     KillTimer, LLMHF_INJECTED, LoadCursorW, LoadIconW, MA_ACTIVATE, MA_NOACTIVATE, MF_CHECKED,
-    MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MSLLHOOKSTRUCT, PM_REMOVE, PeekMessageW,
-    PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SW_HIDE, SW_SHOW,
-    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
-    SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow,
-    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx,
-    TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx, UpdateLayeredWindow, WA_INACTIVE,
-    WH_MOUSE_LL, WM_ACTIVATE, WM_APP, WM_CHAR, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER,
-    WM_XBUTTONDOWN, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_OVERLAPPED, WS_POPUP,
+    MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, PM_REMOVE,
+    PeekMessageW, PostMessageW, PostQuitMessage, PostThreadMessageW, RegisterClassExW,
+    RegisterWindowMessageW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+    SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenuEx, TranslateMessage, ULW_ALPHA, UnhookWindowsHookEx,
+    UpdateLayeredWindow, WA_INACTIVE, WH_MOUSE_LL, WM_ACTIVATE, WM_APP, WM_CHAR, WM_CLOSE,
+    WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST,
+    WM_NULL, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_TIMER, WM_XBUTTONDOWN, WNDCLASSEXW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_POPUP,
 };
 
 use crate::{MonitorBounds, Platform, WindowIdentity};
@@ -304,11 +305,13 @@ impl Windows {
         }
 
         let mut captured = read_clipboard_text_raw(None);
+        let mut focus_lost = false;
         if captured.is_none() {
             let settle_deadline = Instant::now() + CLIPBOARD_SETTLE_WAIT;
             while Instant::now() < settle_deadline {
                 if self.active_window().as_ref() != Some(&window_before) {
-                    return SelectionCapture::Empty;
+                    focus_lost = true;
+                    break;
                 }
                 std::thread::sleep(CLIPBOARD_SETTLE_STEP);
                 captured = read_clipboard_text_raw(None);
@@ -319,6 +322,9 @@ impl Windows {
         }
         if let Some(previous) = previous_clipboard {
             let _ = write_clipboard_text_private(&previous);
+        }
+        if focus_lost {
+            return SelectionCapture::Empty;
         }
 
         let Some(text) = captured.filter(|value| !value.trim().is_empty()) else {
@@ -1301,8 +1307,8 @@ pub fn probe_hotkey_available(hotkey: &Hotkey) -> bool {
     }
 }
 
-/// Проверить, включён ли автозапуск `puptr` в `HKCU\...\Run`.
-pub fn autostart_enabled() -> bool {
+/// Прочитать текущую команду автозапуска `puptr` из `HKCU\...\Run`.
+fn read_autostart_command() -> Option<String> {
     let subkey = encode_utf16_nul(RUN_SUBKEY);
     let value_name = encode_utf16_nul(RUN_VALUE_NAME);
     let mut hkey: HKEY = null_mut();
@@ -1317,7 +1323,7 @@ pub fn autostart_enabled() -> bool {
         )
     };
     if open_status != ERROR_SUCCESS {
-        return false;
+        return None;
     }
 
     let mut kind = 0u32;
@@ -1333,11 +1339,94 @@ pub fn autostart_enabled() -> bool {
             &mut bytes_len,
         )
     };
+    if query_status != ERROR_SUCCESS || !(kind == REG_SZ || kind == REG_EXPAND_SZ) || bytes_len <= 2
+    {
+        unsafe {
+            RegCloseKey(hkey);
+        }
+        return None;
+    }
+
+    let word_count = (bytes_len as usize).div_ceil(size_of::<u16>());
+    let mut buf = vec![0u16; word_count];
+    let mut read_len = bytes_len;
+    // SAFETY: читаем строку в выделенный UTF-16 буфер.
+    let read_status = unsafe {
+        RegQueryValueExW(
+            hkey,
+            value_name.as_ptr(),
+            null(),
+            &mut kind,
+            buf.as_mut_ptr().cast::<u8>(),
+            &mut read_len,
+        )
+    };
     unsafe {
         RegCloseKey(hkey);
     }
+    if read_status != ERROR_SUCCESS {
+        return None;
+    }
+    let val = decode_utf16_nul(&buf);
+    (!val.trim().is_empty()).then_some(val)
+}
 
-    query_status == ERROR_SUCCESS && (kind == REG_SZ || kind == REG_EXPAND_SZ) && bytes_len > 2
+fn split_windows_command_exe(command: &str) -> Option<(&str, &str)> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(after_quote) = trimmed.strip_prefix('"') {
+        let end = after_quote.find('"')?;
+        Some((&after_quote[..end], &after_quote[end + 1..]))
+    } else if let Some(idx) = trimmed.find(char::is_whitespace) {
+        Some((&trimmed[..idx], &trimmed[idx..]))
+    } else {
+        Some((trimmed, ""))
+    }
+}
+
+/// Переписать старую команду автозапуска с `puptrw.exe` на единый `puptr.exe`, сохраняя аргументы.
+pub fn rewrite_legacy_autostart_command(existing: &str, target_exe: &Path) -> Option<String> {
+    let (exe_token, tail) = split_windows_command_exe(existing)?;
+    let file_name = Path::new(exe_token).file_name().and_then(|n| n.to_str())?;
+    if !file_name.eq_ignore_ascii_case("puptrw.exe") {
+        return None;
+    }
+    Some(format!("\"{}\"{tail}", target_exe.display()))
+}
+
+/// Мигрировать устаревшую запись автозапуска `HKCU\...\Run\puptr` с `puptrw.exe` на `puptr.exe`.
+pub fn migrate_legacy_autostart() -> Result<bool> {
+    let Some(existing) = read_autostart_command() else {
+        return Ok(false);
+    };
+    let Some((exe_token, _)) = split_windows_command_exe(&existing) else {
+        return Ok(false);
+    };
+    let is_legacy = Path::new(exe_token)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("puptrw.exe"));
+    if !is_legacy {
+        return Ok(false);
+    }
+    let target_exe = Path::new(exe_token)
+        .parent()
+        .map(|dir| dir.join("puptr.exe"))
+        .filter(|candidate| candidate.is_file())
+        .map(Ok)
+        .unwrap_or_else(std::env::current_exe)?;
+    let Some(rewritten) = rewrite_legacy_autostart_command(&existing, &target_exe) else {
+        return Ok(false);
+    };
+    set_autostart(true, &rewritten)?;
+    Ok(true)
+}
+
+/// Проверить, включён ли автозапуск `puptr` в `HKCU\...\Run`.
+pub fn autostart_enabled() -> bool {
+    read_autostart_command().is_some()
 }
 
 /// Включить или отключить автозапуск `puptr` в `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
@@ -1520,6 +1609,11 @@ struct TrayState {
     tooltip: String,
 }
 
+struct MouseHookThread {
+    thread_id: u32,
+    handle: std::thread::JoinHandle<()>,
+}
+
 /// Нативное многослойное окно поверх всех окон без захвата фокуса.
 pub struct OverlayWindow {
     hwnd: HWND,
@@ -1530,7 +1624,9 @@ pub struct OverlayWindow {
     interactive: Cell<bool>,
     prev_foreground: Cell<HWND>,
     esc_registered: Cell<bool>,
-    mouse_hook: Cell<HHOOK>,
+    // WH_MOUSE_LL живёт на отдельном лёгком потоке, чтобы блокирующий Ctrl+C (до 700 мс)
+    // на UI-потоке никогда не превышал LowLevelHooksTimeout (~300 мс) и Windows не снимала хук.
+    mouse_hook_thread: RefCell<Option<MouseHookThread>>,
     selection_watch: Cell<bool>,
     popup_visible: Cell<bool>,
     pending_insert_watch: Cell<bool>,
@@ -1919,7 +2015,7 @@ impl OverlayWindow {
             interactive: Cell::new(false),
             prev_foreground: Cell::new(null_mut()),
             esc_registered: Cell::new(false),
-            mouse_hook: Cell::new(null_mut()),
+            mouse_hook_thread: RefCell::new(None),
             selection_watch: Cell::new(false),
             popup_visible: Cell::new(false),
             pending_insert_watch: Cell::new(false),
@@ -2356,25 +2452,55 @@ impl OverlayWindow {
         MOUSE_SELECTION_WATCH.store(selection, Ordering::Relaxed);
         MOUSE_POPUP_VISIBLE.store(visible, Ordering::Relaxed);
         MOUSE_PENDING_INSERT.store(pending_insert, Ordering::Relaxed);
-        let current = self.mouse_hook.get();
         if selection || visible || pending_insert {
-            if !current.is_null() {
+            if self.mouse_hook_thread.borrow().is_some() {
                 return;
             }
-            // SAFETY: GetDoubleClickTime и SetWindowsHookExW(WH_MOUSE_LL) вызываются
-            // на потоке, который крутит GetMessageW-цикл окна.
+            // SAFETY: GetDoubleClickTime потокобезопасен; хук устанавливается в выделенном потоке
+            // с собственным циклом GetMessageW.
             unsafe {
                 let dbl = GetDoubleClickTime();
                 MOUSE_DBL_TIME_MS.store(if dbl == 0 { 500 } else { dbl }, Ordering::Relaxed);
-                MOUSE_WATCH_HWND.store(self.hwnd as isize, Ordering::Release);
-                let hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_ll_proc), null_mut(), 0);
-                if !hook.is_null() {
-                    self.mouse_hook.set(hook);
-                } else {
+            }
+            MOUSE_WATCH_HWND.store(self.hwnd as isize, Ordering::Release);
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Result<u32, u32>>(1);
+            let spawn_res = std::thread::Builder::new()
+                .name("puptr-mouse-hook".into())
+                .spawn(move || {
+                    // SAFETY: PeekMessageW гарантирует создание очереди сообщений потока до
+                    // PostThreadMessageW(WM_QUIT), SetWindowsHookExW(WH_MOUSE_LL) обслуживается
+                    // локальным GetMessageW этого же потока и снимается до его выхода.
+                    unsafe {
+                        let mut msg: MSG = std::mem::zeroed();
+                        PeekMessageW(&mut msg, null_mut(), 0, 0, PM_NOREMOVE);
+                        let tid = GetCurrentThreadId();
+                        let hook =
+                            SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_ll_proc), null_mut(), 0);
+                        if hook.is_null() {
+                            let _ = tx.send(Err(GetLastError()));
+                            return;
+                        }
+                        let _ = tx.send(Ok(tid));
+                        while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {}
+                        UnhookWindowsHookEx(hook);
+                    }
+                });
+            match spawn_res {
+                Ok(handle) => match rx.recv() {
+                    Ok(Ok(thread_id)) => {
+                        *self.mouse_hook_thread.borrow_mut() =
+                            Some(MouseHookThread { thread_id, handle });
+                    }
+                    _ => {
+                        MOUSE_WATCH_HWND.store(0, Ordering::Release);
+                        let _ = handle.join();
+                    }
+                },
+                Err(_) => {
                     MOUSE_WATCH_HWND.store(0, Ordering::Release);
                 }
             }
-        } else if !current.is_null() {
+        } else if let Some(hook_thread) = self.mouse_hook_thread.borrow_mut().take() {
             MOUSE_WATCH_HWND.store(0, Ordering::Release);
             MOUSE_SELECTION_WATCH.store(false, Ordering::Relaxed);
             MOUSE_POPUP_VISIBLE.store(false, Ordering::Relaxed);
@@ -2382,11 +2508,11 @@ impl OverlayWindow {
             MOUSE_BADGE_VISIBLE.store(false, Ordering::Relaxed);
             MOUSE_GESTURE_ARMED.store(false, Ordering::Relaxed);
             reset_mouse_hook_tracking();
-            // SAFETY: снимаем ранее установленный хук этим окном.
+            // SAFETY: отправляем WM_QUIT собственному потоку хука и дожидаемся UnhookWindowsHookEx.
             unsafe {
-                UnhookWindowsHookEx(current);
+                PostThreadMessageW(hook_thread.thread_id, WM_QUIT, 0, 0);
             }
-            self.mouse_hook.set(null_mut());
+            let _ = hook_thread.handle.join();
         }
     }
 
@@ -3579,6 +3705,53 @@ mod tests {
         assert!(
             !saw_any_mouse_event,
             "устаревшие события мыши из EventQueue и Win32-очереди должны удаляться"
+        );
+    }
+
+    #[test]
+    fn mouse_hook_thread_starts_and_joins_cleanly_across_toggles() {
+        let window = OverlayWindow::new(None, None).unwrap();
+        assert!(window.mouse_hook_thread.borrow().is_none());
+
+        for _ in 0..2 {
+            window.set_selection_watch(true);
+            assert!(
+                window.mouse_hook_thread.borrow().is_some(),
+                "поток хука мыши должен запуститься при включении selection_watch"
+            );
+            window.set_selection_watch(false);
+            assert!(
+                window.mouse_hook_thread.borrow().is_none(),
+                "поток хука мыши должен корректно завершиться при выключении"
+            );
+        }
+    }
+
+    #[test]
+    fn rewrite_legacy_autostart_command_migrates_only_puptrw() {
+        let target = Path::new(r"C:\Apps\My Puptr\puptr.exe");
+        assert_eq!(
+            rewrite_legacy_autostart_command(
+                r#""C:\Apps\My Puptr\puptrw.exe" --hotkey Ctrl+Alt+T"#,
+                target
+            ),
+            Some(r#""C:\Apps\My Puptr\puptr.exe" --hotkey Ctrl+Alt+T"#.into())
+        );
+        assert_eq!(
+            rewrite_legacy_autostart_command(r#""C:\Old\PUPTRW.EXE""#, target),
+            Some(r#""C:\Apps\My Puptr\puptr.exe""#.into())
+        );
+        assert_eq!(
+            rewrite_legacy_autostart_command(r"C:\Old\puptrw.exe --no-auto-insert", target),
+            Some(r#""C:\Apps\My Puptr\puptr.exe" --no-auto-insert"#.into())
+        );
+        assert_eq!(
+            rewrite_legacy_autostart_command(r#""C:\Apps\My Puptr\puptr.exe""#, target),
+            None
+        );
+        assert_eq!(
+            rewrite_legacy_autostart_command(r#""C:\Windows\notepad.exe""#, target),
+            None
         );
     }
 }

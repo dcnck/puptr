@@ -995,7 +995,9 @@ impl Alphabet {
         if (0x0E00..=0x0E7F).contains(&u) {
             return Some(Self::Thai);
         }
-        if c.is_alphabetic() && ((0x0041..=0x024F).contains(&u) || (0x1E00..=0x1EFF).contains(&u)) {
+        if c.is_alphabetic()
+            && ((0x0041..=0x024F).contains(&u) || u == 0x0259 || (0x1E00..=0x1EFF).contains(&u))
+        {
             return Some(Self::Latin);
         }
         None
@@ -1716,5 +1718,12 @@ mod tests {
             en_vals.first().is_some_and(|(_, c)| *c > 0.9),
             "ожидалась высокая уверенность для длинного en: {en_vals:?}"
         );
+    }
+
+    #[test]
+    fn azerbaijani_schwa_is_treated_as_latin() {
+        assert_eq!(Alphabet::of_char('ə'), Some(Alphabet::Latin));
+        assert_eq!(Alphabet::of_char('Ə'), Some(Alphabet::Latin));
+        assert_eq!(unique_language_for_char('ə'), Some("az"));
     }
 }

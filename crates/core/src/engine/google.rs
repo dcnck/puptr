@@ -13,7 +13,7 @@ use crate::error::{CoreError, Result};
 
 const ENDPOINT: &str = "https://translate.googleapis.com/translate_a/single";
 const MAX_ENCODED_LEN: usize = 4_500;
-const MAX_CHUNKS: usize = 40;
+const MAX_CHUNKS: usize = 24;
 const CHUNK_CONCURRENCY: usize = 3;
 
 /// Движок Google.

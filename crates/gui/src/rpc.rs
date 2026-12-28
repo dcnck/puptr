@@ -1389,4 +1389,58 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn save_general_applies_theme_and_enabled_languages_when_base_holds_previous_values() {
+        let (dir, cfg) = temp_cfg("theme-and-langs");
+        let initial = Config::load_from(&cfg).unwrap();
+        let base = GeneralBase {
+            native_lang: initial.general.native_lang.clone(),
+            compose_lang: initial.general.compose_lang.clone(),
+            read_lang: initial.general.read_lang.clone(),
+            theme: initial.general.theme.clone(),
+            hints: initial.general.hints,
+            enabled_languages: initial.general.enabled_languages.clone(),
+            auto_insert: initial.desktop.auto_insert,
+            selection_icon: initial.desktop.selection_icon,
+            circle_gesture: initial.desktop.circle_gesture,
+            ui_lang: initial.desktop.ui_lang.clone(),
+        };
+        let mut next_langs = initial.general.enabled_languages.clone();
+        next_langs.push("de".into());
+
+        save_general_to(
+            &cfg,
+            GeneralPatch {
+                native_lang: initial.general.native_lang,
+                compose_lang: initial.general.compose_lang,
+                read_lang: initial.general.read_lang,
+                theme: "anime".into(),
+                hints: initial.general.hints,
+                enabled_languages: next_langs,
+                auto_insert: initial.desktop.auto_insert,
+                selection_icon: initial.desktop.selection_icon,
+                circle_gesture: initial.desktop.circle_gesture,
+                ui_lang: initial.desktop.ui_lang,
+                base: Some(base),
+            },
+        )
+        .unwrap();
+
+        let saved = Config::load_from(&cfg).unwrap();
+        assert_eq!(saved.general.theme, "anime");
+        assert!(saved.general.enabled_languages.iter().any(|c| c == "de"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ui_html_uses_defined_css_vars_and_non_mutating_save_general() {
+        let html = include_str!("ui.html");
+        assert!(!html.contains("var(--bg-input)"));
+        assert!(!html.contains("var(--fg)"));
+        assert!(html.contains("saveGeneral({ theme: item.id })"));
+        assert!(html.contains("saveGeneral({ enabled_languages: nextEnabled })"));
+        assert!(html.contains("resolveConnAuth("));
+    }
 }

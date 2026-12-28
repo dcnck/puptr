@@ -135,6 +135,17 @@ foreach ($legacy in @("puptrw.exe", "puptr-gui.exe")) {
     }
 }
 
+$runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
+$runVal = (Get-ItemProperty -Path $runKey -Name "puptr" -ErrorAction SilentlyContinue).puptr
+if ($runVal) {
+    $newExe = Join-Path $InstallDir "puptr.exe"
+    if ($runVal -match '^"([^"]*puptrw\.exe)"(.*)$') {
+        Set-ItemProperty -Path $runKey -Name "puptr" -Value ('"' + $newExe + '"' + $Matches[2])
+    } elseif ($runVal -match '^(\S*puptrw\.exe)(.*)$') {
+        Set-ItemProperty -Path $runKey -Name "puptr" -Value ('"' + $newExe + '"' + $Matches[2])
+    }
+}
+
 $pathAdded = $false
 if (-not $NoPath) {
     $pathAdded = Add-ToUserPath $InstallDir

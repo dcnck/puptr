@@ -165,13 +165,13 @@
   .lang-pills { display: flex; gap: 6px; flex-wrap: wrap; }
   .lang-pill {
     padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-family: inherit;
-    border: 1px solid var(--border); background: var(--bg-input); color: var(--muted);
+    border: 1px solid var(--border); background: var(--input); color: var(--muted);
     cursor: pointer; transition: background 0.1s, border-color 0.1s, color 0.1s;
   }
-  .lang-pill:hover { background: var(--card-hover); color: var(--fg); }
+  .lang-pill:hover { background: var(--card-hover); color: var(--text); }
   .lang-pill.active {
     border-color: var(--accent); background: rgba(96, 205, 255, 0.14);
-    color: var(--fg); font-weight: 600;
+    color: var(--text); font-weight: 600;
   }
   .lang-summary { font-size: 11.5px; color: var(--muted); }
   .lang-grid {
@@ -204,7 +204,7 @@
   .lang-tag.builtin { color: var(--accent); border-color: rgba(96, 205, 255, 0.35); }
   .lang-btn {
     padding: 2px 7px; border-radius: 5px; font-size: 11px; font-family: inherit;
-    border: 1px solid var(--border); background: var(--bg-input); color: var(--fg);
+    border: 1px solid var(--border); background: var(--input); color: var(--text);
     cursor: pointer; transition: background 0.1s, border-color 0.1s;
   }
   .lang-btn:hover { background: var(--card-hover); border-color: var(--accent); }
@@ -285,7 +285,7 @@
   .wallet-item {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 10px 12px; border-radius: 7px; border: 1px solid var(--border);
-    background: var(--bg-input); cursor: pointer; text-align: left; width: 100%;
+    background: var(--input); cursor: pointer; text-align: left; width: 100%;
     transition: border-color 0.12s, background 0.12s;
   }
   .wallet-item:hover { border-color: var(--accent); background: var(--card-hover); }
@@ -309,7 +309,7 @@
   .link-btn.update-ready { color: var(--accent); font-weight: 600; }
   .update-box {
     margin: 12px 0; padding: 12px 14px; border-radius: 7px;
-    border: 1px solid var(--border); background: var(--bg-input);
+    border: 1px solid var(--border); background: var(--input);
     display: flex; flex-direction: column; gap: 6px;
   }
   .update-ver-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -1599,12 +1599,10 @@ function renderLanguages() {
     if (ready && !isLocked) {
       chip.addEventListener('click', (ev) => {
         if (ev.target.closest('button')) return;
-        if (enabled.has(lang.code)) {
-          STATE.general.enabled_languages = STATE.general.enabled_languages.filter(c => c !== lang.code);
-        } else {
-          STATE.general.enabled_languages.push(lang.code);
-        }
-        saveGeneral();
+        const nextEnabled = enabled.has(lang.code)
+          ? STATE.general.enabled_languages.filter(c => c !== lang.code)
+          : [...STATE.general.enabled_languages, lang.code];
+        saveGeneral({ enabled_languages: nextEnabled });
       });
     }
 
@@ -1675,8 +1673,7 @@ function renderThemes() {
       <div class="row-title">${escapeHtml(label)}</div>
       <div class="row-desc">${escapeHtml(desc)}</div>`;
     card.addEventListener('click', () => {
-      STATE.general.theme = item.id;
-      saveGeneral();
+      saveGeneral({ theme: item.id });
     });
     grid.appendChild(card);
   }
@@ -1875,7 +1872,8 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
 
-async function saveGeneral() {
+async function saveGeneral(overrides) {
+  const ov = (overrides && !(overrides instanceof Event)) ? overrides : {};
   try {
     const base = STATE ? {
       native_lang: STATE.general.native_lang,
@@ -1893,9 +1891,9 @@ async function saveGeneral() {
       native_lang: document.getElementById('nativeLang').value || STATE.general.native_lang,
       compose_lang: document.getElementById('composeLang').value || STATE.general.compose_lang,
       read_lang: document.getElementById('readLang').value || STATE.general.read_lang,
-      theme: STATE.general.theme,
+      theme: ov.theme ?? STATE.general.theme,
       hints: document.getElementById('hintsToggle').checked,
-      enabled_languages: STATE.general.enabled_languages,
+      enabled_languages: ov.enabled_languages ?? STATE.general.enabled_languages,
       auto_insert: document.getElementById('autoInsert').checked,
       selection_icon: document.getElementById('selectionIcon').checked,
       circle_gesture: document.getElementById('circleGesture').checked,
@@ -1926,7 +1924,7 @@ async function saveEngine() {
 }
 
 ['nativeLang', 'composeLang', 'readLang', 'uiLang', 'autoInsert', 'selectionIcon', 'circleGesture', 'hintsToggle'].forEach(id => {
-  document.getElementById(id).addEventListener('change', saveGeneral);
+  document.getElementById(id).addEventListener('change', () => saveGeneral());
 });
 document.getElementById('autostart').addEventListener('change', async (e) => {
   try {
@@ -2338,14 +2336,25 @@ document.getElementById('cmProvider').addEventListener('change', (e) => {
 document.getElementById('cmCancelBtn').addEventListener('click', () => {
   document.getElementById('connModal').classList.remove('open');
 });
+function resolveConnAuth(pid, existing, keyVal) {
+  if (pid === 'chatgpt') return 'oauth';
+  if (keyVal) return 'api_key';
+  const isLocal = isLocalProvider(pid);
+  if (existing) {
+    if (existing.auth === 'environment') return 'environment';
+    if (existing.auth === 'none') return isLocal ? 'none' : 'api_key';
+    if (isLocal && !existing.has_secret) return 'none';
+    return 'api_key';
+  }
+  return isLocal ? 'none' : 'api_key';
+}
+
 document.getElementById('cmSaveBtn').addEventListener('click', async () => {
   const pid = document.getElementById('cmProvider').value;
   const preset = STATE.providers.find(x => x.id === pid);
   const existing = editingConnId ? STATE.engine.connections.find(c => c.id === editingConnId) : null;
   const keyVal = document.getElementById('cmKey').value.trim();
-  const isLocal = isLocalProvider(pid);
-  const isChatGpt = pid === 'chatgpt';
-  const auth = isChatGpt ? 'oauth' : (isLocal && !keyVal && !(existing && existing.has_secret) ? 'none' : 'api_key');
+  const auth = resolveConnAuth(pid, existing, keyVal);
   try {
     await rpc('upsert_connection', {
       id: editingConnId,
@@ -2373,13 +2382,14 @@ document.getElementById('cmFetchModelsBtn').addEventListener('click', async () =
     const pid = document.getElementById('cmProvider').value;
     const existing = editingConnId ? STATE.engine.connections.find(c => c.id === editingConnId) : null;
     const preset = STATE.providers.find(x => x.id === pid);
+    const keyVal = document.getElementById('cmKey').value.trim();
     const models = await rpc('fetch_models', {
       id: editingConnId,
       provider: pid,
       base_url: document.getElementById('cmUrl').value.trim() || (preset ? preset.base_url : ''),
       api_key_env: existing ? existing.api_key_env : (preset ? preset.api_key_env : ''),
-      api_key: document.getElementById('cmKey').value.trim() || null,
-      auth: pid === 'chatgpt' ? 'oauth' : 'api_key',
+      api_key: keyVal || null,
+      auth: resolveConnAuth(pid, existing, keyVal),
     });
     const dl = document.getElementById('cmModelOptions');
     dl.innerHTML = '';
