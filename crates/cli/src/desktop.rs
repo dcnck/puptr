@@ -1540,7 +1540,7 @@ impl DesktopApp {
     fn translate_selection(
         &mut self,
         window: &OverlayWindow,
-        force_bubble: bool,
+        silent_on_empty: bool,
         expected_window: Option<WindowIdentity>,
     ) {
         self.refresh_config(Some(window));
@@ -1548,7 +1548,7 @@ impl DesktopApp {
 
         match self.platform.capture_selection() {
             SelectionCapture::Empty => {
-                if force_bubble {
+                if silent_on_empty {
                     return;
                 }
                 self.log_diag("capture: empty");
@@ -1556,7 +1556,7 @@ impl DesktopApp {
                 self.show_notice(window, msg, cursor, bounds, EMPTY_MS);
             }
             SelectionCapture::TerminalWindow => {
-                if force_bubble {
+                if silent_on_empty {
                     return;
                 }
                 self.log_diag("capture: terminal_window");
@@ -1564,7 +1564,7 @@ impl DesktopApp {
                 self.show_notice(window, message, cursor, bounds, NOTICE_MS);
             }
             SelectionCapture::Unavailable(reason) => {
-                if force_bubble {
+                if silent_on_empty {
                     return;
                 }
                 self.log_diag(&format!("capture: unavailable ({reason})"));
@@ -1580,12 +1580,12 @@ impl DesktopApp {
                     }
                 }
                 self.log_diag(&format!(
-                    "capture: chars={} window_confirmed={} force_bubble={force_bubble}",
+                    "capture: chars={} window_confirmed={} silent_on_empty={silent_on_empty}",
                     text.chars().count(),
                     target_window.is_some()
                 ));
                 let hash = text_hash(&text);
-                if !force_bubble
+                if !silent_on_empty
                     && window.is_visible()
                     && self.chip_enabled
                     && self.menu == MenuKind::None
@@ -1665,8 +1665,7 @@ impl DesktopApp {
                 } else {
                     self.config.general.read_lang.clone()
                 };
-                let allow_auto =
-                    !force_bubble && !self.no_auto_insert && auto_insert && target_window.is_some();
+                let allow_auto = !self.no_auto_insert && auto_insert && target_window.is_some();
 
                 self.start_translation(
                     window,

@@ -810,7 +810,10 @@ impl Detector {
                 continue;
             }
             let model = create_lower_order_ngrams(&words, n);
-            if n == 1 {
+            // Нормировка на число уникальных букв нужна только для одиночных и сверхкоротких
+            // слов (чтобы «ок»/«строка» не получали завышенную уверенность); для фраз из 2+ слов
+            // она искусственно сжимает логарифм отношения правдоподобия в 10-20 раз.
+            if n == 1 && (words.len() < 2 || char_count < 6) {
                 unigram_counts = Some(self.count_unigrams(&model, &filtered));
             }
             let probs = self.compute_language_probabilities(&model, &filtered);
@@ -1725,5 +1728,37 @@ mod tests {
         assert_eq!(Alphabet::of_char('ə'), Some(Alphabet::Latin));
         assert_eq!(Alphabet::of_char('Ə'), Some(Alphabet::Latin));
         assert_eq!(unique_language_for_char('ə'), Some("az"));
+    }
+
+    #[test]
+    fn multi_word_native_phrases_authorize_auto_insert_with_uk_enabled() {
+        let enabled = vec!["ru".into(), "en".into(), "uk".into()];
+        let d = Detector::with_languages("ru", &enabled).unwrap();
+        for phrase in [
+            "Привет как дела",
+            "Давай созвонимся позже",
+            "Привет друг",
+            "Напиши мне позже",
+        ] {
+            let a = d.assess(phrase);
+            let got = a.language.as_ref().map(|l| l.code());
+            assert_eq!(got, Some("ru"), "{phrase}");
+            assert!(
+                a.confident && a.compose && a.auto_insert,
+                "{phrase}: lang={got:?} confident={} compose={} auto_insert={}",
+                a.confident,
+                a.compose,
+                a.auto_insert
+            );
+        }
+        for phrase in ["Доброго дня", "Як справи"] {
+            let a = d.assess(phrase);
+            let got = a.language.as_ref().map(|l| l.code());
+            assert_eq!(got, Some("uk"), "{phrase}");
+            assert!(!a.auto_insert, "{phrase}: lang={got:?}");
+        }
+        for word in ["ок", "да", "строка", "тут", "там"] {
+            assert!(!d.assess(word).auto_insert, "{word}");
+        }
     }
 }

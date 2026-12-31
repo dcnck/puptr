@@ -38,7 +38,7 @@
 1. **Read foreign text (`Alt+X`)** — select text in any app and get a lightweight, non-focus-stealing bubble right near your cursor.
 2. **Reply in any language (`Alt+X`)** — select your native-language draft and replace it in place inside the input field with focus & clipboard safety checks.
 3. **Translate images & UI (`Ctrl+Alt+Q` / `Ctrl+Alt+C`)** — drag a screen region or press on a copied screenshot using built-in Windows 11 OCR (100% offline).
-4. **Translate with a circle mouse gesture (optional)** — enable **Settings → General & Languages → Behavior → Translate with circle mouse gesture**, highlight text (drag, double-click, or triple-click a paragraph), and draw a rough circle with the cursor in either direction to open the translation bubble without touching the keyboard.
+4. **Translate with a circle mouse gesture (optional)** — enable **Settings → General & Languages → Behavior → Translate with circle mouse gesture**, highlight text (drag, double-click, or triple-click a paragraph), and draw a rough circle with the cursor in either direction to translate without touching the keyboard (shows the bubble for foreign text, or replaces native text in place when auto-insert is enabled).
 
 ## Highlights
 
