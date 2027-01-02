@@ -3,6 +3,18 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 нумерация — [SemVer](https://semver.org/lang/ru/).
 
+## [0.2.9] — 2027-01-02
+
+### Fixes
+
+- **Multi-word native language auto-insert confidence** — restricted unigram-count normalization in `lang.rs` to single and very short words (`words.len() < 2 || char_count < 6`) so multi-word phrases like `"Привет как дела"` or `"Доброе утро, друг"` reliably trigger in-place replacement with `uk` enabled, while keeping short ambiguous words (`"ок"`, `"да"`, `"строка"`) and Ukrainian phrases protected.
+- **Circle mouse gesture honors auto-insert** — drawing a circle around native text now replaces it in place when `auto_insert` is enabled (while staying silent on empty selections and terminals).
+
+### Исправления
+
+- **Уверенная автовставка фраз из 2+ слов на родном языке** — нормировка на число уникальных букв в `lang.rs` теперь применяется только к одиночным и сверхкоротким словам (`words.len() < 2 || char_count < 6`), поэтому фразы вроде «Привет как дела» или «Доброе утро, друг» уверенно заменяются на месте даже при включённом `uk`, а короткие спорные слова («ок», «да», «строка») и украинские фразы по-прежнему защищены.
+- **Круговой жест мыши учитывает автовставку** — круговой жест на родном тексте теперь заменяет его на месте, когда включена опция `auto_insert` (оставаясь тихим при пустом выделении и в терминалах).
+
 ## [0.2.8] — 2026-12-28
 
 ### Fixes
