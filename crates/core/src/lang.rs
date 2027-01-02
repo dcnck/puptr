@@ -727,9 +727,11 @@ impl Detector {
             .as_ref()
             .is_some_and(|lang| lang.code() == self.native);
         // Порог — политика автовставки, а не «исправление» языка. Слабое
-        // распознавание не должно запрещать получить перевод в облачке.
+        // распознавание и сверхкороткие слова (1–2 буквы вроде «ок», «да»)
+        // не должны автоматически заменять текст, но перевод в облачке разрешён.
+        let letter_count = trimmed.chars().filter(|ch| ch.is_alphabetic()).count();
         let confident = best >= 0.80 && best - second >= 0.20;
-        let auto_insert = native && confident;
+        let auto_insert = native && confident && letter_count >= 3;
         let plausible_native = language.as_ref().is_some_and(|lang| {
             matches!(
                 lang.code(),
@@ -1786,6 +1788,12 @@ mod tests {
                 "{phrase}"
             );
             assert!(a.confident && a.compose && a.auto_insert, "{phrase}");
+        }
+        // Сверхкороткие слова (1–2 буквы) не должны запускать автовставку даже без uk.
+        for short in ["ок", "да"] {
+            let a = d_default.assess(short);
+            assert!(a.compose, "{short}");
+            assert!(!a.auto_insert, "{short}");
         }
         for phrase in ["Доброго дня", "Як справи", "Дякую за допомогу"]
         {
