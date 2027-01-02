@@ -1136,9 +1136,7 @@ mod tests {
             .collect();
         assert_eq!(
             enabled,
-            [
-                "en", "de", "it", "fr", "pl", "pt", "es", "uk", "ru", "ko", "vi"
-            ]
+            ["en", "de", "it", "fr", "pl", "pt", "es", "ru", "ko", "vi"]
         );
         assert!(cfg.general.language_enabled("ru"));
         assert!(!cfg.general.language_enabled("ja"));

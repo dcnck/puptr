@@ -75,7 +75,7 @@ pub struct LanguageInfo {
 /// Вынесен без привязки к моделям, чтобы `puptr-popup`, `puptr-tui` и
 /// `puptr-gui` могли читать список языков без загрузки n-граммных таблиц.
 const LANGUAGE_CATALOG: &[LanguageInfo] = &[
-    // Базовые и популярные языки (первые 11 — DEFAULT_ENABLED).
+    // Базовые и популярные языки (10 из них входят в DEFAULT_ENABLED).
     LanguageInfo {
         code: "en",
         native_name: "English",
@@ -584,9 +584,11 @@ const LANGUAGE_CATALOG: &[LanguageInfo] = &[
 ];
 
 /// Языки, включённые по умолчанию.
-pub const DEFAULT_ENABLED: &[&str] = &[
-    "en", "de", "it", "fr", "pl", "pt", "es", "uk", "ru", "ko", "vi",
-];
+///
+/// Украинский (`uk`) остаётся встроенным в бинарник (включается в 1 клик в Настройках),
+/// но не активирован по умолчанию, чтобы для русскоязычных пользователей короткие
+/// кириллические фразы без `ё/ы/э/ъ` не конфликтовали с `uk`.
+pub const DEFAULT_ENABLED: &[&str] = &["en", "de", "it", "fr", "pl", "pt", "es", "ru", "ko", "vi"];
 
 /// Полный каталог поддерживаемых языков с локализованными названиями и синонимами.
 pub fn language_catalog() -> &'static [LanguageInfo] {
@@ -853,21 +855,37 @@ impl Detector {
         model: &[Vec<&str>],
         filtered: &HashSet<&'static str>,
     ) -> HashMap<&'static str, f64> {
-        let mut result = HashMap::with_capacity(filtered.len());
-        for &lang in filtered {
-            let mut sum = 0.0;
-            for chain in model {
-                for ngram in chain {
+        let mut result: HashMap<&'static str, f64> = HashMap::with_capacity(filtered.len());
+        for chain in model {
+            let mut hits: Vec<(&'static str, usize, f64)> = Vec::with_capacity(filtered.len());
+            let mut min_steps = usize::MAX;
+            for &lang in filtered {
+                for (steps, ngram) in chain.iter().enumerate() {
                     if let Some(lp) = self.look_up_ngram_probability(lang, ngram) {
-                        sum += lp;
+                        min_steps = min_steps.min(steps);
+                        hits.push((lang, steps, lp));
                         break;
                     }
                 }
             }
-            if sum < 0.0 {
-                result.insert(lang, sum);
+            // Если один язык знает более длинную n-грамму (например, ru знает «пой»),
+            // а другой её не знает и откатился к короткой («по» с высокой вероятностью),
+            // откат не должен давать более высокий балл, чем реальное совпадение.
+            let best_tier_floor = hits
+                .iter()
+                .filter(|(_, steps, _)| *steps == min_steps)
+                .map(|(_, _, lp)| *lp)
+                .fold(f64::INFINITY, f64::min);
+            for (lang, steps, lp) in hits {
+                let effective = if steps > min_steps {
+                    lp.min(best_tier_floor - 0.5)
+                } else {
+                    lp
+                };
+                *result.entry(lang).or_insert(0.0) += effective;
             }
         }
+        result.retain(|_, sum| *sum < 0.0);
         result
     }
 
@@ -1526,6 +1544,7 @@ mod tests {
                 .all(|code| is_supported_language(code))
         );
         assert!(DEFAULT_ENABLED.contains(&"ru"));
+        assert!(!DEFAULT_ENABLED.contains(&"uk"));
         let enabled: Vec<String> = DEFAULT_ENABLED
             .iter()
             .map(|code| (*code).to_string())
@@ -1739,6 +1758,9 @@ mod tests {
             "Давай созвонимся позже",
             "Привет друг",
             "Напиши мне позже",
+            "не пойду туда",
+            "Доброе утро, друг",
+            "Давай встретимся завтра",
         ] {
             let a = d.assess(phrase);
             let got = a.language.as_ref().map(|l| l.code());
@@ -1751,7 +1773,22 @@ mod tests {
                 a.auto_insert
             );
         }
-        for phrase in ["Доброго дня", "Як справи"] {
+        // С набором по умолчанию (без uk) даже короткие русские фразы вроде «Доброе утро»
+        // определяются с уверенностью 1.0 и не конфликтуют с украинским.
+        let default_enabled: Vec<String> = DEFAULT_ENABLED.iter().map(|c| (*c).into()).collect();
+        let d_default = Detector::with_languages("ru", &default_enabled).unwrap();
+        for phrase in ["Доброе утро", "не пойду туда", "Я не пойду туда завтра."]
+        {
+            let a = d_default.assess(phrase);
+            assert_eq!(
+                a.language.as_ref().map(|l| l.code()),
+                Some("ru"),
+                "{phrase}"
+            );
+            assert!(a.confident && a.compose && a.auto_insert, "{phrase}");
+        }
+        for phrase in ["Доброго дня", "Як справи", "Дякую за допомогу"]
+        {
             let a = d.assess(phrase);
             let got = a.language.as_ref().map(|l| l.code());
             assert_eq!(got, Some("uk"), "{phrase}");
